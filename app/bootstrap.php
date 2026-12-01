@@ -28,9 +28,14 @@ function ambiente_producao(array $servidor, string $appUrl): bool
         && rtrim($appUrl, '/') === 'https://sistemacg.com';
 }
 
-/** Modo teste desativado (2026-11-10, pedido do usuario): "so vamos utilizar
- *  as bases de producao" — todo acesso (web E CLI) usa dbMGA/dbConv.
- *  Mantida a funcao p/ os pontos que ainda a consultam (titulos, guarda). */
+/** Modo teste DESATIVADO (2026-11-24, pedido do usuario): retorno aos bancos
+ *  de producao para teste dos relatorios. Todos os acessos (localhost, IPs,
+ *  CLI e web) usam dbMGA/dbCONV.
+ *  Para reativar o treino, troque `return false` pelo bloco comentado abaixo:
+ *      static $teste = null;
+ *      return $teste ??= !ambiente_producao(
+ *          is_array($_SERVER ?? null) ? $_SERVER : [],
+ *          (string) getenv('APP_URL')); */
 function modo_teste(): bool
 {
     return false;
@@ -39,9 +44,11 @@ function modo_teste(): bool
 function env(string $chave, string $padrao = ''): string
 {
     if ($chave === 'APP_AMBIENTE') {
-        return 'producao';
+        return modo_teste() ? 'teste' : 'producao';
     }
-    $bases = ['DB_ERP_MGA' => 'dbMGA', 'DB_ERP_CONV' => 'dbCONV'];
+    $bases = modo_teste()
+        ? ['DB_ERP_MGA' => 'dbTREINO_MGA', 'DB_ERP_CONV' => 'dbTREINO_CV']
+        : ['DB_ERP_MGA' => 'dbMGA',        'DB_ERP_CONV' => 'dbCONV'];
     if (isset($bases[$chave])) {
         return $bases[$chave];
     }
@@ -122,3 +129,8 @@ require ROOT . '/app/atividades.php';
 require ROOT . '/app/ultimas_compras.php';
 require ROOT . '/app/solicitacao.php';
 require ROOT . '/app/coleta.php';
+require ROOT . '/app/registro_ar.php';
+require ROOT . '/app/insumo_alias.php';
+require ROOT . '/app/ar_foto.php';
+require ROOT . '/app/nfe_sefaz.php';
+require ROOT . '/app/consultas.php';

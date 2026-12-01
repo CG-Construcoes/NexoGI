@@ -56,10 +56,15 @@ const MODULES = [
             ['slug' => 'followup-pedidos', 'nome' => 'Follow-up dos Pedidos', 'pronto' => true],
             ['slug' => 'ultimas-compras', 'nome' => 'Ultimas Compras', 'pronto' => true],
         ]],
-        ['nome' => 'Avisos de Recebimentos', 'itens' => [
+        ['nome' => 'Aviso de Recebimento', 'itens' => [
+            ['slug' => 'registro-ar', 'nome' => 'AR de Materiais e Serviços', 'pronto' => true],
         ]],
         ['nome' => 'Relatorios', 'itens' => [
         ]],
+    ]],
+    ['nome' => 'Scanner',       'icone' => '📷', 'itens' => [
+        ['slug' => 'ar-digital', 'nome' => 'Registrar N.F.', 'pronto' => true],
+        ['slug' => 'ar-fila',    'nome' => 'Pedidos Importados', 'pronto' => true],
     ]],
     ['nome' => 'Indicadores',   'icone' => '📊', 'itens' => [
         ['slug' => 'indicadores-comercial',     'nome' => 'Comercial',     'pronto' => false],

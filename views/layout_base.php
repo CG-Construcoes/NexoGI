@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0f2942">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="<?= e($titulo ?: 'Nouvellesobra') ?>">
+    <link rel="manifest" href="<?= url($manifest ?? 'manifest.json') ?>">
+    <link rel="apple-touch-icon" href="<?= url('icons/apple-touch-icon.png') ?>">
     <title><?= e($titulo ?: 'Nouvellesobra') ?> · Nouvellesobra</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,6 +20,11 @@
 <div role="status" style="text-align:center;padding:6px;font-weight:700"><?= e($titulo) ?> (MODO TESTE)</div>
 <?php endif; ?>
 <?= $conteudo ?>
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('<?= url('sw.js') ?>').catch(function () {});
+}
+</script>
 <script>
 (function () {
     document.querySelectorAll('table.tabela').forEach(function (tbl) {

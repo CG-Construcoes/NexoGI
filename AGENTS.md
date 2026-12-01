@@ -1017,12 +1017,37 @@ quando `$sec['id'] === 'despesas'`.
 - Telas antigas migradas sob demanda; switch legado intocado ate la.
 - vendor/ ignorado no git — composer install no deploy (Composer 2.9.5).
 
+## Registro de AR — consulta (2026-11-13)
+- Menu Suprimentos > Aviso de Recebimento > AR de Materiais e Serviços;
+  rota/slug `registro-ar`, backend `app/registro_ar.php`, view `views/registro_ar.php`.
+- Somente GET e SELECT; `rar_banco()` bloqueia a tela fora do modo treino.
+  Usa DB_ERP_CONV/DB_ERP_MGA conforme ambiente. Nenhuma rotina de gravacao.
+- Busca por numero visivel AR_CentroNumero, centro concatenado, fornecedor e datas;
+  lista limitada a 200, ordenada por data. Detalhe via AR_Numero interno + base.
+- Layout em blocos: cabecalho, grid Documentos, grid Itens, grid Parcelas e
+  rodape. Selecao da nota troca paineis por Ent_Numero no navegador sem nova
+  consulta. Primeira nota selecionada por padrao; paineis vazios sem AR.
+  CNO/CIB via Cadastro_de_Obras ligado por Obra_Numero. Rodape: 8 acoes
+  desabilitadas + Confirmar/Cancelar desabilitados nesta etapa de consulta.
+- Documentos por AR_Numero; itens e parcelas vinculados por Ent_Numero.
+  Exemplo validado no dbTREINO_CV: interno 4880, AR 723, NF 432591,
+  dois itens e uma parcela, totais 928,50 (conforme prints/trace).
+- Retencoes exibidas em resumo; interfaces completas de impostos, XML, IBS/CBS,
+  medicoes, classificacao e gravacao ficam para etapas posteriores.
+
 ## Isolamento ERP por endereco (2026-11-06)
 - Producao somente apos PR/liberacao e deploy pelo usuario. Nao acessar producao durante desenvolvimento/testes.
 - `ambiente_producao()` no bootstrap permanece como referencia da condicao de producao (HTTPS real, HTTP_HOST exato `sistemacg.com`, APP_URL correspondente). Nao confiar em X-Forwarded-*.
-- **Desde 2026-11-10 (pedido do usuario): as bases de TREINO foram desativadas — todo acesso (web E CLI) usa producao (dbMGA/dbConv)**. `modo_teste()` retorna sempre false; `env('DB_ERP_*')` resolve dbMGA/dbCONV sempre. As bases dbTREINO_* nao sao mais usadas pelo codigo.
+- **Desde 2026-11-12 (pedido do usuario): modo TREINO reativado — producao
+  somente no acesso web oficial `ambiente_producao()` (https + host exato
+  `sistemacg.com` + `APP_URL=https://sistemacg.com`). Localhost, IPs, outros
+  hosts e CLI caem em `dbTREINO_MGA`/`dbTREINO_CV`** ("nao escrever no
+  dbMGA e nem no dbConv" — motivo: a tela nova de Registro de AR grava no
+  ERP). `modo_teste()` = `!ambiente_producao`; `env('DB_ERP_*')` resolve
+  conforme o modo. (Entre 2026-11-10 e 11-12 o treino ficou desligado —
+  tudo ia em producao.)
 - CGGestao/DB_NAME nao foi separado por ambiente; dados do aplicativo e snapshots nele continuam compartilhados conforme configuracao existente.
-- Titulos dos layouts exibem (MODO TESTE) no treino. `conexao()` bloqueia nomes de bancos ERP de producao no treino.
+- Titulos dos layouts exibem (MODO TESTE) no treino. `conexao()` bloqueia nomes de bancos ERP de producao no treino (guarda reativada: dbMGA/dbCONV lancam RuntimeException fora do acesso oficial).
 - Item 1 do Acompanhamento: `msoft.FluxoCaixa_PosicaoDetalhe` guarda as contas que compoem o snapshot (clique na celula expande a origem). Criar como sa/admin: `scripts/criar_fluxo_posicao_detalhe.sql` (o login do app nao tem DDL; `migrar_fluxo_posicao_detalhe.php` so roda com permissao).
 - PDF do resumo: rota `fluxo-caixa/pdf` via dompdf (composer — `composer install` no deploy), view propria `views/fluxo_caixa_pdf.php` com tudo expandido.
 - Verificacao sem consultas/conexoes: `php scripts/teste_ambiente.php`; sintaxe: `bash scripts/verificar_sintaxe.sh`.
@@ -1039,3 +1064,114 @@ quando `$sec['id'] === 'despesas'`.
   `GRANT EXECUTE` em `spMovEconomicoDetalhe`, `spMovFinLancamentosDetalhe`
   e `sp_ParcelasAgendaPagto` — `scripts/grant_exec_erp_producao.sql`
   (rodar como sa/admin em dbMGA e dbConv ao subir).
+
+## Registro de AR — inclusao (2026-11-27, em desenvolvimento)
+- Tela `registro-ar-incluir` (view `views/registro_ar_incluir.php`, rota
+  `registro-ar-incluir`): layout completo tipo os prints do legado, sem
+  gravacao no ERP ainda. Consultas da tela (centro, fornecedor, natureza,
+  municipio, pedido) usam SEMPRE bases de treino via `ctx=ar` + `rar_banco()`
+  (dbTREINO_CV/dbTREINO_MGA), independente do modo_teste.
+- XML da NF-e: botao XML so abre com Header 1 (Centro + Data do AR);
+  importa itens/parcelas/campos; busca credor pelo CNPJ do emitente; depois
+  pede o Pedido da AR (modal com lupa `consulta_pedido` — lista so
+  autorizados e nao virados em AR, pre-filtrada pelo centro).
+- Pedido: o "No Pedido" das telas e `Pedido_CentroNumero` (por centro), NAO
+  `Pedido_Numero` global — `pedido_detalhe($base,$num,$banco,$centroCodC)`
+  filtra por ele quando o centro vem. Rota `ar-pedido-itens` exige centro.
+- Comparacao Pedido x NF: modal 2 colunas; coluna ITEM da NF e EDITAVEL
+  (renumera -> reordena; repetidos somam; buraco tracejado `.cmp-gap` quando
+  item do pedido fica sem NF; NF sem item de pedido vai pro fim marcada).
+  Ao fechar: grupo NF qtd>pedido e reescalado proporcionalmente.
+- Divergencias: grid fixo `rari-g-div` abaixo dos itens (sem item na NF /
+  qtd / valor / NF sem pedido) + botao Imprimir (janela formatada + print()).
+- Grid "Itens do Documento" (`renderItens`): so mostra itens da NF com
+  pedIx valido quando ha pedido carregado; demais ficam nas Divergencias.
+- Insumo_Alias (aprendizado): `msoft.Insumo_Alias_CONV` / `_MGA` no
+  CGGestao (uma por base; unico Cre_Cod+cProd; criar como admin:
+  `scripts/criar_insumos_alias.sql`). `app/insumo_alias.php` ia_mapa/
+  ia_salvar; rota `ar-alias` (GET mapa, POST salvar). Ao abrir a comparacao
+  auto-atribui pedIx por alias; ao renumerar manual grava o de-para.
+
+### Pendentes AR (retomar daqui)
+- **Registrar N.F. (ex-AR Digital, renomeada 2026-12-05)**: mobile
+  `/ar-digital` (menu
+  Scanner, layout base) — Base + Centro (pesquisa local) + No Pedido +
+  foto dedicada da CHAVE (ZXing/Barcode Code128 no aparelho; fallback
+  OCR close-up `af_chave_da_foto`) + fotos das paginas (compressao
+  client-side) -> ZIP em `msoft.AR_Temp.NF_Pdf` (1 reg por pedido;
+  upload c/ barra de progresso XHR; pos-save "anexar outros?").
+  `app/ar_foto.php` (af_salvar/af_listar/af_get/af_pdf/af_processar/
+  af_fotos_zip/af_chave_da_foto/af_limpar). Inclusao: campo No Pedido +
+  botao Nota Fiscal (gerencia anexos) + Carregar -> dialog de ETAPAS
+  (1 PDF pesquisavel tesseract+pdfunite, 2 chave, 3 meudanfe manual,
+  4 importar); sem chave -> aviso + OK (chave editavel na tela);
+  XML anexado volta p/ fila (ar-temp-xml); Concluir -> ar-temp-limpar.
+  Scripts/pacotes: `scripts/criar_ar_temp.sql` (ja rodado), tesseract,
+  poppler-utils, libheif; `public/static/js/zxing.min.js`. PWA:
+  manifests + sw.js + icones (instalacao real so em HTTPS).
+- **IMPORTACAO IMPLEMENTADA (2026-12-05)** — desenho aprovado em
+  2026-11-27 executado; a tela AR-Digital foi renomeada
+  **"Registrar N.F."** (menu, titulo e manifest; rota continua
+  `ar-digital`):
+  1) `/ar-fila` "Importar Dados" agora roda o pipeline completo por
+     registro (rota `ar-temp-importar` -> `af_importar()`): pdf->chave
+     (af_processar se preciso) -> `sefaz_baixar_pela_chave` (SEFAZ
+     44 / Sefin 50, certs A1) -> `af_xml_parse` (cab+itens+parcelas;
+     NFS-e: campos minimos) -> `af_divergencias` (pedido_detalhe na
+     base de treino + Insumo_Alias p/ pedIx; tolerancias qtd 0,005 /
+     valor 0,01) -> grava `msoft.AR_Imp`/`_Item`/`_Parc`/`_Div` e
+     marca AR_Temp (ImportadoEm, QtdDiv). Linha da fila fica
+     VERMELHA quando QtdDiv>0 ("N divergencia(s)").
+  2) `registro-ar-incluir`: botao Carregar REMOVIDO o wizard de 4
+     etapas/meudanfe E o re-parse do XML — consome a rota
+     `ar-imp-reg` (devolve AR_Imp+filhas ja parseadas):
+     `preencherImp()` preenche campos/itens/parcelas, abre a
+     comparacao automatica e mostra as divergencias gravadas
+     (renderDivergenciasImp). Botao 📄 PDF abre o pdf da nota.
+     REGRA no Confirmar: a AR so fecha quando soma(vprod+vipi-vdesc)
+     +despesas bate com o Valor Doc do cabecalho (tol 0,01).
+  3) Tabelas: `scripts/criar_ar_imp.sql` (rodar como admin no
+     CGGestao — o login do app nao tem DDL): AR_Imp (cabecalho NF,
+     UNIQUE AR_Temp_Id), AR_Imp_Item (Ped_Item = pedIx), AR_Imp_Parc,
+     AR_Imp_Div (linhas de divergencia); AR_Temp ganha ImportadoEm +
+     QtdDiv. AR_Imp ganhou Ped_Fornecedor + Ped_Valor (fornecedor/
+     total do pedido — exibidos como colunas na fila, vazios ate a
+     importacao). Registros da fila NAO sao removidos na importacao
+     (so no Concluir da inclusao).
+- **SEFAZ A1 IMPLEMENTADO (2026-11-30)** — substitui o meudanfe.
+  Certs .pfx em `storage/certs/` (640 www-data; senhas SOMENTE no
+  .env: CERT_SENHA padrao, CERT_SENHA_PREMIERE p/ Premiere;
+  `backup_para_drive` exclui `certs/`). Provider openssl `legacy`
+  ativado em /etc/ssl/openssl.cnf (pfx RC2). php-soap +
+  nfephp-org/sped-nfe 5.2 instalados. `app/nfe_sefaz.php`:
+  `sefaz_empresas()` lista os **13 certs** (CNPJ/nome/UF/pfx/senha);
+  `sefaz_baixar_nfe(chave)` (44 dig) testa cada cert — download
+  direto; se so vier resNFe, manifesta CIENCIA (evt 210210) e repete.
+  Testado: autenticou; rejeicao correta 632 p/ NF de jan/2026
+  (distDFeInt ~90 dias).
+- **NFS-E NACIONAL IMPLEMENTADO (2026-11-30)** — `nfse_baixar(chave)`
+  (50 dig): REST mTLS c/ o .pfx (pem temporario p/ curl), tenta
+  `sefin.nfse.gov.br/SefinNacional/nfse/{chave}` (consulta direta —
+  FUNCIONOU: baixou XML da NFS-e 8562 Lavras e NFS-e 3 Fortaleza),
+  fallback `adn.nfse.gov.br/nfse/{chave}`; 403 = cert nao e ator,
+  tenta proximo. `sefaz_baixar_pela_chave()` roteia 44/50.
+  Chave NFS-e (50) = cMun(7)+ambGer(1)+tpInsc(1)+CNPJ emissor(14)+
+  nNFSe(13)+anoMes(4)+codNum(9)+DV(1) — o codNum NAO e derivavel;
+  OCR da chave impressa pode errar digitos -> achar a nota pela
+  **API de distribuicao por NSU**: `GET adn.nfse.gov.br/contribuintes/
+  DFe/{nsu}?lote=true&cnpjConsulta=<cnpj>` (OBRIGATORIO cnpjConsulta;
+  pagina 1 doc por chamada a partir do nsu; HTTP 404/E2220 = fim;
+  LoteDFe[].ArquivoXml = base64+gzip). Testado: percorreu os 1387
+  docs do CNPJ raiz CG e achou a chave correta (OCR tinha lido
+  22255936 em vez de 22256936 no CNPJ do prestador). `GET
+  /SefinNacional/dps/{id}` so funciona p/ DPS emitida pela Sefin
+  (ambGer=2); notas de emissor municipal (ambGer=1) nao tem id DPS.
+- `scripts/criar_ar_imp.sql` JA RODADO no CGGestao (o login do app
+  tem DDL no CGGestao — so nao tem nas bases ERP).
+- **PENDENTE**: NF-e (44) ainda nao validada ponta a ponta com nota
+  <90 dias (distDFeInt ~90 dias).
+- **Gravacao real da AR**: usuario vai passar o trace de INSERT/UPDATE/
+  DELETE nas bases de treino. Ate la, so visualizacao + CGGestao.
+- `git rm --cached storage/emails.log` recomendado (tokens expirados
+  commitados no first commit; arquivo segue rastreado apesar do gitignore).
+- `gh` CLI nao autenticado; trabalho nao commitado desde 2f6f71c.

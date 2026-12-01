@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fluxo de Recebimento de Materiais e Entrada no Estoque</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { background:#3a4a5a; height:100%; display:flex; align-items:center; justify-content:center; }
+  #stage {
+    width:1280px; height:720px; position:relative; overflow:hidden;
+    font-family:'Segoe UI',Arial,sans-serif; color:#1b3a5c;
+    background:linear-gradient(160deg,#dbe7f2 0%,#eef4fa 55%,#e2ecf5 100%);
+  }
+  .scene { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; opacity:0; }
+
+  .card {
+    position:relative; width:1130px; height:545px; background:#fff;
+    border:3px solid #1b3a5c; border-radius:18px;
+    box-shadow:0 14px 34px rgba(20,48,77,.18);
+    padding:58px 48px 40px;
+  }
+  .badge {
+    position:absolute; left:-36px; top:-36px; width:80px; height:80px;
+    border-radius:50%; background:#1b3a5c; color:#fff;
+    font-size:42px; font-weight:800; display:flex; align-items:center; justify-content:center;
+    border:5px solid #fff; box-shadow:0 6px 16px rgba(20,48,77,.35);
+  }
+  .card h2 { font-size:31px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; }
+  .rule { height:6px; width:0; background:#f4a12c; border-radius:3px; margin-top:10px; }
+  .cols { display:flex; gap:36px; margin-top:26px; height:370px; }
+  .txt { flex:1.15; display:flex; flex-direction:column; gap:16px; }
+  .art { flex:1; position:relative; }
+  .line { display:flex; gap:12px; align-items:flex-start; font-size:21px; line-height:1.32; opacity:0; }
+  .line .mk { flex:none; width:26px; height:26px; margin-top:2px; border-radius:50%;
+    background:#f4a12c; color:#fff; font-size:15px; font-weight:800;
+    display:flex; align-items:center; justify-content:center; }
+  .line.green .mk { background:#2e9e5b; }
+  .sub { padding-left:38px; font-size:19px; color:#33475c; display:flex; gap:10px; align-items:flex-start; }
+  .sub .n { font-weight:800; color:#1b3a5c; }
+
+  .steps { position:absolute; left:0; right:0; bottom:26px; display:flex; gap:14px; justify-content:center; align-items:center; }
+  .steps .dt { width:34px; height:34px; border-radius:50%; border:3px solid #9db4c8; color:#9db4c8;
+    font-size:16px; font-weight:800; display:flex; align-items:center; justify-content:center; background:#fff; }
+  .steps .dt.done { background:#2e9e5b; border-color:#2e9e5b; color:#fff; }
+  .steps .dt.now { background:#f4a12c; border-color:#f4a12c; color:#fff; transform:scale(1.25); box-shadow:0 4px 10px rgba(232,137,12,.45); }
+  .steps .cn { width:30px; height:3px; background:#c4d3e0; border-radius:2px; }
+
+  .chip { display:inline-flex; align-items:center; gap:8px; padding:8px 18px; border-radius:22px;
+    font-weight:700; font-size:18px; opacity:0; }
+  .chip.amber { background:#fde9c8; color:#9a6206; border:2px solid #e8a93c; }
+  .chip.green { background:#d9f2e3; color:#1d7a44; border:2px solid #2e9e5b; }
+  .chip.navy  { background:#e3edf6; color:#1b3a5c; border:2px solid #1b3a5c; }
+
+  .phone { position:absolute; left:20px; top:0; width:230px; height:400px; background:#1b3a5c;
+    border-radius:30px; padding:14px 12px; box-shadow:0 12px 26px rgba(20,48,77,.35); opacity:0; }
+  .phone .scr { width:100%; height:100%; background:#f4f8fc; border-radius:20px; padding:16px 12px; overflow:hidden; }
+  .phone .notch { width:80px; height:8px; background:#1b3a5c; border-radius:5px; margin:0 auto 14px; }
+  .fld { margin-bottom:12px; }
+  .fld label { display:block; font-size:11px; font-weight:700; color:#5a7186; margin-bottom:3px; }
+  .fld .in { background:#fff; border:2px solid #c9d8e5; border-radius:8px; height:32px;
+    font-size:12px; font-weight:700; color:#1b3a5c; display:flex; align-items:center; padding:0 8px; }
+  .typewrap { overflow:hidden; white-space:nowrap; }
+  .typewrap > span { display:inline-block; width:0; overflow:hidden; }
+
+  .cam { position:absolute; right:16px; top:52px; width:215px; height:330px; }
+  .nfshot { position:absolute; right:0; top:0; width:150px; height:200px; background:#fff;
+    border:2px solid #9db4c8; border-radius:8px; box-shadow:0 8px 18px rgba(20,48,77,.25);
+    padding:10px; opacity:0; }
+  .nfshot .bar { height:5px; background:#c9d8e5; border-radius:3px; margin-bottom:7px; }
+  .nfshot .bars { height:26px; margin-top:8px; background:repeating-linear-gradient(90deg,#1b3a5c 0 2px,transparent 2px 5px,#1b3a5c 5px 8px,transparent 8px 10px); }
+  .flash { position:absolute; inset:0; background:#fff; border-radius:8px; opacity:0; pointer-events:none; }
+
+  .monitor { position:absolute; left:0; top:6px; width:330px; opacity:0; }
+  .monitor .scr { background:#fff; border:6px solid #1b3a5c; border-radius:12px; height:230px; padding:12px; box-shadow:0 10px 20px rgba(20,48,77,.25); }
+  .monitor .st { width:60px; height:26px; background:#1b3a5c; margin:0 auto; }
+  .monitor .bs { width:150px; height:10px; background:#1b3a5c; margin:0 auto; border-radius:5px; }
+  .arrowsvg line { stroke:#2e9e5b; }
+
+  .step4row { display:flex; align-items:center; gap:16px; background:#f4f8fc; border:2px solid #c9d8e5;
+    border-radius:12px; padding:12px 18px; opacity:0; }
+  .step4row .ic { flex:none; width:44px; height:44px; }
+  .step4row .tt { font-size:20px; font-weight:700; flex:1; }
+  .step4row .ok { width:28px; height:28px; opacity:0; }
+  .step4row.warn { background:#fdf3e0; border-color:#e8a93c; }
+
+  #hud { position:absolute; left:0; right:0; bottom:0; height:44px; display:flex; align-items:center;
+    gap:14px; padding:0 18px; background:rgba(20,48,77,.88); z-index:50; }
+  #hud button { background:#f4a12c; border:none; color:#1b3a5c; font-weight:800; font-size:14px;
+    padding:6px 16px; border-radius:8px; cursor:pointer; }
+  #bar { flex:1; height:8px; background:#4a617a; border-radius:4px; cursor:pointer; position:relative; }
+  #fill { position:absolute; left:0; top:0; bottom:0; width:0; background:#f4a12c; border-radius:4px; }
+  #clk { color:#dfe9f2; font-size:13px; font-variant-numeric:tabular-nums; width:92px; text-align:right; }
+  #hud.hidden { display:none; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- INTRO -->
+  <section class="scene" id="s-intro">
+    <div style="text-align:center; width:1100px;">
+      <div id="in-kicker" style="font-size:20px; font-weight:700; letter-spacing:3px; color:#e8890c; opacity:0;">NOVO PROCESSO</div>
+      <h1 id="in-title" style="font-size:46px; font-weight:800; margin-top:10px; opacity:0;">FLUXO DE RECEBIMENTO DE MATERIAIS<br>E ENTRADA NO ESTOQUE</h1>
+      <p id="in-sub" style="font-size:23px; color:#4a617a; margin-top:14px; opacity:0;">Processo integrado de conferência, digitalização e entrada automatizada de materiais</p>
+      <div style="position:relative; margin:54px auto 0; width:960px; height:90px;">
+        <div id="in-line" style="position:absolute; left:40px; right:40px; top:30px; height:4px; background:#1b3a5c; border-radius:2px; transform:scaleX(0); transform-origin:left;"></div>
+        <div id="in-dots" style="display:flex; justify-content:space-between; position:relative; z-index:2; padding:0 24px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 1 -->
+  <section class="scene" id="s1">
+    <div class="card">
+      <div class="badge" id="b1">1</div>
+      <h2>Recebimento e Conferência</h2>
+      <div class="rule" id="r1"></div>
+      <div class="cols">
+        <div class="txt">
+          <div class="line"><span class="mk">&#10003;</span><span>O almoxarife recebe a <b>Nota Fiscal (NF)</b> e os materiais físicos.</span></div>
+          <div class="line"><span class="mk">&#10003;</span><span>Realiza a <b>conferência do recebimento</b> e registra as considerações iniciais.</span></div>
+          <div class="line"><span class="mk">&#10003;</span><span><b>Assina o comprovante</b> de recebimento.</span></div>
+          <div class="chip navy" id="c1chip">Conferência física concluída</div>
+        </div>
+        <div class="art">
+          <svg id="s1art" width="470" height="350" viewBox="0 0 470 350">
+            <g id="truck">
+              <rect x="30" y="170" width="170" height="90" rx="8" fill="#1b3a5c"/>
+              <rect x="200" y="200" width="80" height="60" rx="6" fill="#2e547e"/>
+              <rect x="212" y="208" width="34" height="24" rx="3" fill="#bcd2e6"/>
+              <circle cx="80" cy="268" r="18" fill="#14304d"/><circle cx="80" cy="268" r="8" fill="#9db4c8"/>
+              <circle cx="240" cy="268" r="18" fill="#14304d"/><circle cx="240" cy="268" r="8" fill="#9db4c8"/>
+              <rect x="45" y="185" width="140" height="8" rx="4" fill="#f4a12c"/>
+            </g>
+            <g id="boxes">
+              <rect x="315" y="228" width="52" height="40" rx="4" fill="#c98a3b"/>
+              <rect x="370" y="228" width="52" height="40" rx="4" fill="#b3763a"/>
+              <rect x="342" y="186" width="52" height="40" rx="4" fill="#d99a4a"/>
+              <rect x="300" y="268" width="140" height="10" rx="3" fill="#8a6a48"/>
+            </g>
+            <g id="clip">
+              <rect x="330" y="40" width="110" height="130" rx="8" fill="#fff" stroke="#1b3a5c" stroke-width="4"/>
+              <rect x="360" y="32" width="50" height="18" rx="6" fill="#1b3a5c"/>
+              <line x1="345" y1="75" x2="425" y2="75" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <line x1="345" y1="95" x2="425" y2="95" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <line x1="345" y1="115" x2="405" y2="115" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <path id="clip-check" d="M350 140 L365 155 L392 124" fill="none" stroke="#2e9e5b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+            <g id="stamp" transform="translate(150,300)">
+              <rect x="-70" y="-22" width="140" height="44" rx="8" fill="none" stroke="#2e9e5b" stroke-width="4" transform="rotate(-8)"/>
+              <text x="0" y="8" text-anchor="middle" font-size="21" font-weight="800" fill="#2e9e5b" transform="rotate(-8)">ASSINADO</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 2 -->
+  <section class="scene" id="s2">
+    <div class="card">
+      <div class="badge" id="b2">2</div>
+      <h2>Assinatura do Engenheiro</h2>
+      <div class="rule" id="r2"></div>
+      <div class="cols">
+        <div class="txt">
+          <div class="line"><span class="mk">&#10132;</span><span>A <b>Nota Fiscal (NF)</b> é encaminhada ao engenheiro responsável.</span></div>
+          <div class="line"><span class="mk">&#10003;</span><span>Coleta da <b>assinatura de validação técnica</b> do recebimento.</span></div>
+          <div class="chip green" id="c2chip">Validação técnica registrada</div>
+        </div>
+        <div class="art">
+          <svg width="470" height="350" viewBox="0 0 470 350">
+            <g id="eng">
+              <circle cx="390" cy="95" r="34" fill="#f2c99a"/>
+              <path d="M352 92 a38 38 0 0 1 76 0 l6 0 a4 4 0 0 1 0 10 l-88 0 a4 4 0 0 1 0 -10 z" fill="#f4a12c"/>
+              <rect x="346" y="132" width="88" height="120" rx="16" fill="#e8890c"/>
+              <rect x="368" y="132" width="10" height="120" fill="#fff" opacity=".55"/>
+              <rect x="402" y="132" width="10" height="120" fill="#fff" opacity=".55"/>
+              <rect x="330" y="252" width="120" height="20" rx="8" fill="#8a6a48"/>
+            </g>
+            <g id="doc2">
+              <rect x="60" y="80" width="130" height="160" rx="8" fill="#fff" stroke="#1b3a5c" stroke-width="4"/>
+              <path d="M60 88 a8 8 0 0 1 8 -8 h96 l26 26 v126 a8 8 0 0 1 -8 8 h-114 a8 8 0 0 1 -8 -8 z" fill="#fff" stroke="#1b3a5c" stroke-width="4"/>
+              <path d="M164 80 l26 26 h-26 z" fill="#dbe7f2" stroke="#1b3a5c" stroke-width="3"/>
+              <line x1="78" y1="120" x2="172" y2="120" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <line x1="78" y1="140" x2="172" y2="140" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <line x1="78" y1="160" x2="150" y2="160" stroke="#c9d8e5" stroke-width="6" stroke-linecap="round"/>
+              <path id="sign" d="M82 205 q10 -18 18 0 q8 14 16 -4 q8 -14 16 2 q6 12 14 0" fill="none" stroke="#1b3a5c" stroke-width="4" stroke-linecap="round"/>
+              <line x1="78" y1="222" x2="172" y2="222" stroke="#9db4c8" stroke-width="3"/>
+            </g>
+            <path id="fly" d="M205 165 q60 -40 120 -20" fill="none" stroke="#f4a12c" stroke-width="5" stroke-dasharray="10 8" marker-end="url(#arr2)"/>
+            <defs><marker id="arr2" markerWidth="10" markerHeight="10" refX="6" refY="3" orient="auto"><path d="M0 0 L7 3 L0 6 z" fill="#f4a12c"/></marker></defs>
+            <g id="ok2" transform="translate(320,70)">
+              <circle r="26" fill="#2e9e5b"/>
+              <path d="M-12 0 L-3 10 L14 -9" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 3 -->
+  <section class="scene" id="s3">
+    <div class="card">
+      <div class="badge" id="b3">3</div>
+      <h2>Registro no Aplicativo</h2>
+      <div class="rule" id="r3"></div>
+      <div class="cols">
+        <div class="txt">
+          <div class="line"><span class="mk">1</span><span>Abre o software no celular e informa o <b>Centro de Custos</b> e o <b>número do Pedido</b>.</span></div>
+          <div class="line"><span class="mk">2</span><span>Tira <b>foto aproximada da Chave de Acesso</b> da NF.</span></div>
+          <div class="line"><span class="mk">3</span><span>Tira <b>foto completa</b> da nota.</span></div>
+        </div>
+        <div class="art">
+          <div class="phone" id="ph">
+            <div class="scr">
+              <div class="notch"></div>
+              <div class="fld"><label>CENTRO DE CUSTOS</label><div class="in"><span class="typewrap"><span id="t3a">0107 - Jardim das Flores</span></span></div></div>
+              <div class="fld"><label>N&ordm; DO PEDIDO</label><div class="in"><span class="typewrap"><span id="t3b">4521</span></span></div></div>
+              <div class="fld" style="margin-top:16px;"><label>CHAVE DE ACESSO</label>
+                <div class="in" style="height:44px; padding:4px;"><div id="bc3" style="width:100%; height:100%; background:repeating-linear-gradient(90deg,#1b3a5c 0 2px,transparent 2px 5px,#1b3a5c 5px 9px,transparent 9px 12px,#1b3a5c 12px 13px,transparent 13px 17px); opacity:0;"></div></div>
+              </div>
+              <div id="scan" style="height:3px; background:#e8890c; width:100%; margin-top:-44px; opacity:0; box-shadow:0 0 10px #e8890c;"></div>
+            </div>
+          </div>
+          <div class="cam">
+            <div class="nfshot" id="nf3">
+              <div class="bar" style="width:60%"></div><div class="bar" style="width:85%"></div>
+              <div class="bar" style="width:70%"></div><div class="bar" style="width:80%"></div>
+              <div class="bars"></div>
+              <div class="bar" style="width:50%; margin-top:8px"></div>
+            </div>
+            <div class="chip green" id="c3chip" style="position:absolute; top:230px; left:-6px; font-size:15px;">NF registrada</div>
+          </div>
+          <div class="flash" id="fl3"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 4 -->
+  <section class="scene" id="s4">
+    <div class="card">
+      <div class="badge" id="b4">4</div>
+      <h2>Processamento Automático</h2>
+      <div class="rule" id="r4"></div>
+      <div style="display:flex; gap:34px; margin-top:20px; height:380px;">
+        <div style="flex:1; display:flex; flex-direction:column; gap:12px;">
+          <div class="chip navy" id="c4key">Chave de acesso da NF lida</div>
+          <div class="step4row" id="p41">
+            <svg class="ic" viewBox="0 0 44 44"><rect x="10" y="4" width="20" height="26" rx="3" fill="#fff" stroke="#1b3a5c" stroke-width="3"/><text x="20" y="22" text-anchor="middle" font-size="9" font-weight="800" fill="#1b3a5c">XML</text><path d="M36 14 v14 m0 0 l-5 -6 m5 6 l5 -6" stroke="#2e9e5b" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
+            <div class="tt"><span class="n" style="color:#e8890c; font-weight:800;">4.1</span> Baixa o arquivo XML no portal do governo</div>
+            <svg class="ok" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#2e9e5b"/><path d="M8 14 L12.5 19 L20 10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="step4row" id="p42">
+            <svg class="ic" viewBox="0 0 44 44"><rect x="5" y="8" width="34" height="28" rx="4" fill="#fff" stroke="#1b3a5c" stroke-width="3"/><line x1="5" y1="17" x2="39" y2="17" stroke="#1b3a5c" stroke-width="3"/><line x1="5" y1="26" x2="39" y2="26" stroke="#c9d8e5" stroke-width="3"/><line x1="18" y1="8" x2="18" y2="36" stroke="#c9d8e5" stroke-width="3"/></svg>
+            <div class="tt"><span class="n" style="color:#e8890c; font-weight:800;">4.2</span> Preenche a tabela de AR temporária</div>
+            <svg class="ok" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#2e9e5b"/><path d="M8 14 L12.5 19 L20 10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="step4row" id="p43">
+            <svg class="ic" viewBox="0 0 44 44"><path d="M22 6 l14 8 v16 l-14 8 -14 -8 v-16 z" fill="#dbe7f2" stroke="#1b3a5c" stroke-width="3"/><path d="M15 22 l5 5 10 -10" fill="none" stroke="#2e9e5b" stroke-width="4" stroke-linecap="round"/></svg>
+            <div class="tt"><span class="n" style="color:#e8890c; font-weight:800;">4.3</span> Converte os insumos reconhecidos</div>
+            <svg class="ok" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#2e9e5b"/><path d="M8 14 L12.5 19 L20 10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="step4row warn" id="p44">
+            <svg class="ic" viewBox="0 0 44 44"><path d="M22 6 L40 38 H4 z" fill="#fde9c8" stroke="#e8890c" stroke-width="3" stroke-linejoin="round"/><rect x="20" y="17" width="4" height="11" fill="#e8890c"/><circle cx="22" cy="33" r="2.5" fill="#e8890c"/></svg>
+            <div class="tt"><span class="n" style="color:#e8890c; font-weight:800;">4.4</span> Não reconhecidos &rarr; fila <b>"Pendentes de Ajustes"</b></div>
+            <svg class="ok" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#e8890c"/><path d="M10 14 h8 m-3 -4 l4 4 -4 4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div style="width:300px; position:relative;">
+          <svg width="300" height="380" viewBox="0 0 300 380">
+            <g id="gear" transform="translate(150,120)">
+              <g>
+                <circle r="52" fill="#dbe7f2" stroke="#1b3a5c" stroke-width="5"/>
+                <g stroke="#1b3a5c" stroke-width="10" stroke-linecap="round">
+                  <line x1="0" y1="-62" x2="0" y2="-48"/><line x1="0" y1="62" x2="0" y2="48"/>
+                  <line x1="-62" y1="0" x2="-48" y2="0"/><line x1="62" y1="0" x2="48" y2="0"/>
+                  <line x1="-44" y1="-44" x2="-34" y2="-34"/><line x1="44" y1="44" x2="34" y2="34"/>
+                  <line x1="44" y1="-44" x2="34" y2="-34"/><line x1="-44" y1="44" x2="-34" y2="34"/>
+                </g>
+                <circle r="18" fill="#fff" stroke="#1b3a5c" stroke-width="5"/>
+              </g>
+            </g>
+            <text x="150" y="205" text-anchor="middle" font-size="19" font-weight="800" fill="#1b3a5c">AUTOMÁTICO</text>
+            <g id="cld" transform="translate(150,285)">
+              <path d="M-55 20 a22 22 0 0 1 6 -43 a30 30 0 0 1 56 -8 a24 24 0 0 1 18 51 z" fill="#fff" stroke="#1b3a5c" stroke-width="4"/>
+              <path d="M0 28 v26 m0 0 l-8 -9 m8 9 l8 -9" stroke="#2e9e5b" stroke-width="5" fill="none" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 5 -->
+  <section class="scene" id="s5">
+    <div class="card">
+      <div class="badge" id="b5">5</div>
+      <h2>Cadastro da AR</h2>
+      <div class="rule" id="r5"></div>
+      <div class="cols">
+        <div class="txt">
+          <div class="line"><span class="mk">1</span><span>Na tela de cadastro de AR, digita-se o <b>Centro de Custos</b> e o <b>Código do Pedido</b>.</span></div>
+          <div class="line"><span class="mk">2</span><span>Os dados da AR são <b>carregados automaticamente</b> pelo sistema.</span></div>
+          <div class="line"><span class="mk">3</span><span>Basta <b>confirmar os dados</b>.</span></div>
+        </div>
+        <div class="art">
+          <div class="monitor" id="mn">
+            <div class="scr">
+              <div style="font-size:13px; font-weight:800; color:#1b3a5c; margin-bottom:8px;">CADASTRO DA AR</div>
+              <div class="fld"><label>CENTRO DE CUSTOS</label><div class="in"><span class="typewrap"><span id="t5a">0107 - Jardim das Flores</span></span></div></div>
+              <div class="fld"><label>CÓDIGO DO PEDIDO</label><div class="in"><span class="typewrap"><span id="t5b">4521</span></span></div></div>
+              <div id="arrows" style="margin-top:6px;">
+                <div class="arow" style="height:12px; background:#e2ecf5; border-radius:6px; margin-bottom:6px; width:0;"></div>
+                <div class="arow" style="height:12px; background:#e2ecf5; border-radius:6px; margin-bottom:6px; width:0;"></div>
+                <div class="arow" style="height:12px; background:#e2ecf5; border-radius:6px; width:0;"></div>
+              </div>
+            </div>
+            <div class="st"></div><div class="bs"></div>
+          </div>
+          <div id="btn5" style="position:absolute; right:30px; top:120px; background:#1b3a5c; color:#fff; font-weight:800; font-size:17px; padding:14px 26px; border-radius:12px; opacity:0;">Confirmar Dados</div>
+          <svg id="cur5" width="34" height="34" viewBox="0 0 24 24" style="position:absolute; right:180px; top:230px; opacity:0;"><path d="M4 2 L20 12 L12 14 L9 22 z" fill="#1b3a5c" stroke="#fff" stroke-width="1.5"/></svg>
+          <div class="chip green" id="c5chip" style="position:absolute; right:14px; top:200px;">Dados confirmados</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENA 6 -->
+  <section class="scene" id="s6">
+    <div class="card">
+      <div class="badge" id="b6">6</div>
+      <h2>Alimentação do Estoque</h2>
+      <div class="rule" id="r6"></div>
+      <div class="cols">
+        <div class="txt">
+          <div class="line"><span class="mk">&#10003;</span><span>Com a confirmação dos dados da AR, o <b>saldo dos itens é alimentado automaticamente</b>.</span></div>
+          <div class="line"><span class="mk">&#10003;</span><span>Atualização no <b>estoque físico e no digital</b>.</span></div>
+          <div class="chip green" id="c6chip">Saldo Atualizado com Sucesso!</div>
+        </div>
+        <div class="art">
+          <svg width="470" height="350" viewBox="0 0 470 350">
+            <g id="shelf">
+              <rect x="40" y="60" width="14" height="240" fill="#1b3a5c"/>
+              <rect x="356" y="60" width="14" height="240" fill="#1b3a5c"/>
+              <rect x="40" y="120" width="330" height="12" rx="3" fill="#2e547e"/>
+              <rect x="40" y="195" width="330" height="12" rx="3" fill="#2e547e"/>
+              <rect x="40" y="270" width="330" height="12" rx="3" fill="#2e547e"/>
+            </g>
+            <g class="bx"><rect x="70" y="76" width="52" height="42" rx="4" fill="#c98a3b"/></g>
+            <g class="bx"><rect x="140" y="76" width="52" height="42" rx="4" fill="#d99a4a"/></g>
+            <g class="bx"><rect x="230" y="76" width="52" height="42" rx="4" fill="#b3763a"/></g>
+            <g class="bx"><rect x="90" y="151" width="52" height="42" rx="4" fill="#d99a4a"/></g>
+            <g class="bx"><rect x="170" y="151" width="52" height="42" rx="4" fill="#c98a3b"/></g>
+            <g class="bx"><rect x="255" y="151" width="52" height="42" rx="4" fill="#d99a4a"/></g>
+            <g class="bx"><rect x="115" y="226" width="52" height="42" rx="4" fill="#b3763a"/></g>
+            <g class="bx"><rect x="200" y="226" width="52" height="42" rx="4" fill="#c98a3b"/></g>
+            <g id="up" transform="translate(410,120)">
+              <path d="M0 90 V10 m0 0 l-14 16 m14 -16 l14 16" stroke="#2e9e5b" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M-40 90 V40 m0 0 l-12 14 m12 -14 l12 14" stroke="#7cc79b" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OUTRO -->
+  <section class="scene" id="s-outro">
+    <div style="text-align:center; width:1100px;">
+      <div id="out-title" style="font-size:44px; font-weight:800; opacity:0;">RECEBIMENTO &rarr; ESTOQUE</div>
+      <div id="out-sub" style="font-size:24px; color:#4a617a; margin-top:12px; opacity:0;">Rastreável, digital e automatizado &mdash; da NF ao saldo em estoque</div>
+      <div id="out-dots" style="display:flex; justify-content:center; gap:18px; margin-top:46px;"></div>
+    </div>
+  </section>
+
+  <div id="hud">
+    <button id="pp">Pausar</button>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="clk">0:00 / 0:57</div>
+  </div>
+</div>
+
+<script>
+const TOTAL = 57000;
+const E = 'cubic-bezier(.25,.8,.3,1)';
+const els = s=>typeof s==='string'?document.querySelectorAll(s):[s];
+const A = (sel,kf,t0,dur,ease,fill)=>els(sel).forEach(el=>el.animate(kf,{delay:t0,duration:dur,fill:fill||'both',easing:ease||E}));
+const pop = (sel,t0)=>A(sel,[{opacity:0,transform:'scale(.3)'},{opacity:1,transform:'scale(1.15)',offset:.7},{opacity:1,transform:'scale(1)'}],t0,450,'cubic-bezier(.3,1.4,.5,1)');
+const popT = (sel,base,t0)=>A(sel,[{opacity:0,transform:base+' scale(.3)'},{opacity:1,transform:base+' scale(1.15)',offset:.7},{opacity:1,transform:base+' scale(1)'}],t0,450,'cubic-bezier(.3,1.4,.5,1)');
+const up  = (sel,t0,gap)=>els(sel).forEach((el,i)=>el.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{delay:t0+i*(gap||350),duration:450,fill:'both',easing:E}));
+
+/* ---- INTRO 0-3500 ---- */
+A('#s-intro',[{opacity:0},{opacity:1}],0,400);
+A('#s-intro',[{opacity:1},{opacity:0}],3150,350,E,'forwards');
+const inDots=document.getElementById('in-dots');
+for(let i=1;i<=6;i++){const d=document.createElement('div');d.textContent=i;
+  d.style.cssText='width:64px;height:64px;border-radius:50%;background:#1b3a5c;color:#fff;font-size:28px;font-weight:800;display:flex;align-items:center;justify-content:center;border:5px solid #fff;box-shadow:0 6px 14px rgba(20,48,77,.3);opacity:0';
+  inDots.appendChild(d);pop(d,950+i*160);}
+A('#in-kicker',[{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],200,400);
+A('#in-title',[{opacity:0,transform:'translateY(22px)'},{opacity:1,transform:'none'}],350,500);
+A('#in-sub',[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],600,450);
+A('#in-line',[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],900,1400,'linear');
+
+/* ---- helpers de cena ---- */
+function scene(sel,badge,rule,t0,t1){
+  A(sel,[{opacity:0,transform:'translateY(26px)'},{opacity:1,transform:'none'}],t0,500);
+  A(sel,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-20px)'}],t1-420,420,E,'forwards');
+  pop(badge,t0+120);
+  A(rule,[{width:'0'},{width:'340px'}],t0+500,500);
+}
+function dots(sel,n,t0){
+  const host=document.createElement('div');host.className='steps';
+  for(let i=1;i<=6;i++){const d=document.createElement('div');d.className='dt'+(i<n?' done':i===n?' now':'');
+    d.textContent=i<n?'\u2713':i;host.appendChild(d);
+    if(i<6){const c=document.createElement('div');c.className='cn';host.appendChild(c);}}
+  document.querySelector(sel).appendChild(host);
+  host.animate([{opacity:0},{opacity:1}],{delay:t0,duration:400,fill:'both'});
+}
+
+/* ---- CENA 1: 3500-11500 ---- */
+scene('#s1','#b1','#r1',3500,11500); dots('#s1',1,3700);
+up('#s1 .line',4300,900);
+A('#s1 #truck',[{opacity:0,transform:'translateX(-330px)'},{opacity:1,transform:'translateX(0)'}],3900,900,'cubic-bezier(.2,.9,.3,1)');
+A('#s1 #boxes',[{opacity:0,transform:'translateX(40px)'},{opacity:1,transform:'none'}],5100,500);
+A('#s1 #clip',[{opacity:0,transform:'translateY(-30px)'},{opacity:1,transform:'none'}],5600,500);
+document.getElementById('clip-check').style.strokeDasharray=60;
+A('#s1 #clip-check',[{strokeDashoffset:60},{strokeDashoffset:0}],6400,600,'linear');
+popT('#s1 #stamp','translate(150px,300px)',7600);
+A('#s1 #stamp',[{transform:'translate(150px,300px) scale(1)'},{transform:'translate(150px,300px) scale(1.07)'},{transform:'translate(150px,300px) scale(1)'}],8600,600);
+up('#c1chip',9000);
+
+/* ---- CENA 2: 11500-18500 ---- */
+scene('#s2','#b2','#r2',11500,18500); dots('#s2',2,11700);
+up('#s2 .line',12300,900);
+A('#s2 #doc2',[{transform:'translateX(-160px) rotate(-8deg)',opacity:0},{transform:'translateX(60px) rotate(3deg)',opacity:1}],12200,900);
+A('#s2 #fly',[{opacity:0},{opacity:1,offset:.2},{opacity:1,offset:.8},{opacity:0}],12200,900);
+document.getElementById('sign').style.strokeDasharray=160;
+A('#s2 #sign',[{strokeDashoffset:160},{strokeDashoffset:0}],13600,1200,'linear');
+A('#s2 #eng',[{opacity:0,transform:'translateX(60px)'},{opacity:1,transform:'none'}],11900,600);
+popT('#s2 #ok2','translate(320px,70px)',15200);
+up('#c2chip',16000);
+
+/* ---- CENA 3: 18500-27000 ---- */
+scene('#s3','#b3','#r3',18500,27000); dots('#s3',3,18700);
+up('#s3 .line',19300,900);
+A('#s3 #ph',[{opacity:0,transform:'translateY(80px)'},{opacity:1,transform:'none'}],19300,600,'cubic-bezier(.3,1.3,.5,1)');
+document.getElementById('t3a').animate([{width:'0'},{width:'22ch'}],{delay:20300,duration:1400,fill:'both',easing:'steps(22,end)'});
+document.getElementById('t3b').animate([{width:'0'},{width:'4ch'}],{delay:22000,duration:500,fill:'both',easing:'steps(4,end)'});
+A('#s3 #bc3',[{opacity:0},{opacity:1}],23100,300);
+A('#s3 #scan',[{opacity:0,transform:'translateY(0)'},{opacity:1,transform:'translateY(0)'},{opacity:1,transform:'translateY(40px)'},{opacity:0,transform:'translateY(40px)'}],23400,1400,'linear');
+A('#s3 #fl3',[{opacity:0},{opacity:.95},{opacity:0}],24000,450,'linear');
+A('#s3 #nf3',[{opacity:0,transform:'translateX(80px) rotate(6deg)'},{opacity:1,transform:'none'}],24800,600,'cubic-bezier(.3,1.3,.5,1)');
+A('#s3 #fl3',[{opacity:0},{opacity:.95},{opacity:0}],25200,450,'linear');
+up('#c3chip',25800);
+
+/* ---- CENA 4: 27000-38000 ---- */
+scene('#s4','#b4','#r4',27000,38000); dots('#s4',4,27200);
+up('#c4key',27700);
+const P4=[['#p41',28400],['#p42',29900],['#p43',31400],['#p44',32900]];
+for(const [id,t] of P4){
+  A(id,[{opacity:0,transform:'translateX(-40px)'},{opacity:1,transform:'none'}],t,500);
+  pop(id+' .ok',t+850);
+}
+A('#s4 #gear g',[{transform:'rotate(0deg)'},{transform:'rotate(540deg)'}],27600,10200,'linear');
+A('#s4 #cld',[{opacity:0,transform:'translate(150px,285px) translateY(-24px)'},{opacity:1,transform:'translate(150px,285px)'}],28400,600);
+
+/* ---- CENA 5: 38000-46000 ---- */
+scene('#s5','#b5','#r5',38000,46000); dots('#s5',5,38200);
+up('#s5 .line',38800,900);
+A('#s5 #mn',[{opacity:0,transform:'translateY(60px)'},{opacity:1,transform:'none'}],38800,600,'cubic-bezier(.3,1.3,.5,1)');
+document.getElementById('t5a').animate([{width:'0'},{width:'22ch'}],{delay:39800,duration:1400,fill:'both',easing:'steps(22,end)'});
+document.getElementById('t5b').animate([{width:'0'},{width:'4ch'}],{delay:41500,duration:500,fill:'both',easing:'steps(4,end)'});
+document.querySelectorAll('#arrows .arow').forEach((el,i)=>el.animate([{width:'0'},{width:(88-i*9)+'%'}],{delay:42600+i*450,duration:400,fill:'both',easing:E}));
+A('#btn5',[{opacity:0,transform:'scale(.7)'},{opacity:1,transform:'scale(1)'}],43600,400,'cubic-bezier(.3,1.4,.5,1)');
+A('#btn5',[{transform:'scale(1)'},{transform:'scale(1.08)'},{transform:'scale(1)'}],44100,900,'linear');
+A('#cur5',[{opacity:0,transform:'translate(0,0)'},{opacity:1,transform:'translate(0,0)'},{opacity:1,transform:'translate(-90px,-95px)'}],44400,900,'linear');
+A('#cur5',[{opacity:1,transform:'translate(-90px,-95px) scale(1)'},{opacity:1,transform:'translate(-90px,-95px) scale(.72)',offset:.35},{opacity:1,transform:'translate(-90px,-95px) scale(1)',offset:.7},{opacity:0,transform:'translate(-90px,-95px) scale(1)'}],45300,500,'linear','forwards');
+document.getElementById('btn5').animate([{backgroundColor:'#1b3a5c'},{backgroundColor:'#2e9e5b'}],{delay:45500,duration:300,fill:'both'});
+up('#c5chip',45600);
+
+/* ---- CENA 6: 46000-53000 ---- */
+scene('#s6','#b6','#r6',46000,53000); dots('#s6',6,46200);
+up('#s6 .line',46800,900);
+A('#s6 #shelf',[{opacity:0,transform:'translateY(40px)'},{opacity:1,transform:'none'}],46500,600);
+document.querySelectorAll('#s6 .bx').forEach((el,i)=>el.animate([{opacity:0,transform:'scale(.3)'},{opacity:1,transform:'scale(1.12)',offset:.7},{opacity:1,transform:'scale(1)'}],{delay:47400+i*280,duration:380,fill:'both',easing:'cubic-bezier(.3,1.4,.5,1)'}));
+A('#s6 #up',[{opacity:0,transform:'translate(410px,120px) translateY(40px)'},{opacity:1,transform:'translate(410px,120px)'}],50000,600);
+A('#s6 #up',[{transform:'translate(410px,120px)'},{transform:'translate(410px,106px)'},{transform:'translate(410px,120px)'}],50700,1200,'linear');
+up('#c6chip',51200);
+
+/* ---- OUTRO 53000-57000 ---- */
+A('#s-outro',[{opacity:0},{opacity:1}],53000,500);
+A('#out-title',[{opacity:0,transform:'translateY(20px)'},{opacity:1,transform:'none'}],53400,500);
+A('#out-sub',[{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],53800,500);
+const outDots=document.getElementById('out-dots');
+for(let i=1;i<=6;i++){const d=document.createElement('div');
+  d.style.cssText='width:56px;height:56px;border-radius:50%;background:#2e9e5b;color:#fff;font-size:26px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(20,48,77,.25);opacity:0';
+  d.textContent='\u2713';outDots.appendChild(d);pop(d,54400+i*150);}
+
+/* ============ seek / player ============ */
+const q=new URLSearchParams(location.search);
+window.__seek=ms=>{for(const a of document.getAnimations()){a.pause();a.currentTime=ms;}};
+window.__total=TOTAL;
+const hud=document.getElementById('hud'),fill=document.getElementById('fill'),clk=document.getElementById('clk'),pp=document.getElementById('pp'),bar=document.getElementById('bar');
+if(q.has('t')||q.has('capture')){hud.classList.add('hidden');__seek(+(q.get('t')||0));}
+else{
+  let playing=true,t0=performance.now(),base=0;
+  const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+  (function loop(){const t=playing?base+performance.now()-t0:base;
+    __seek(Math.min(t,TOTAL));fill.style.width=(Math.min(t,TOTAL)/TOTAL*100)+'%';
+    clk.textContent=fmt(Math.min(t,TOTAL))+' / '+fmt(TOTAL);
+    if(t>=TOTAL){playing=false;pp.textContent='Repetir';}
+    requestAnimationFrame(loop);})();
+  pp.onclick=()=>{if(playing){base+=performance.now()-t0;playing=false;pp.textContent='Continuar';}
+    else if(base+performance.now()-t0>=TOTAL){base=0;t0=performance.now();playing=true;pp.textContent='Pausar';}
+    else{t0=performance.now();playing=true;pp.textContent='Pausar';}};
+  bar.onclick=e=>{const r=bar.getBoundingClientRect();const t=(e.clientX-r.left)/r.width*TOTAL;
+    base=t;t0=performance.now();if(!playing&&base<TOTAL){playing=true;pp.textContent='Pausar';}};
+}
+</script>
+</body>
+</html>

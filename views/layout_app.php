@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0f2942">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="<?= e($titulo ?: 'Nouvellesobra') ?>">
+    <link rel="manifest" href="<?= url('manifest.json') ?>">
+    <link rel="apple-touch-icon" href="<?= url('icons/apple-touch-icon.png') ?>">
     <title><?= e($titulo ?: 'Nouvellesobra') ?> · Nouvellesobra</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -136,16 +141,6 @@ try {
             </div>
         </header>
         <main class="content">
-            <?php if (is_admin() && ($depBloq = deploy_bloqueado()) !== null): ?>
-            <div class="alert-erro" style="margin-bottom:14px">
-                <b>Deploy travado:</b> o <code>git pull</code> automatico do servidor esta
-                bloqueado por alteracoes locais nao commitadas — o site pode estar desatualizado.
-                <details style="margin-top:6px">
-                    <summary style="cursor:pointer">Detalhes</summary>
-                    <pre style="white-space:pre-wrap;font-size:.78rem;margin:6px 0 0"><?= e($depBloq) ?></pre>
-                </details>
-            </div>
-            <?php endif; ?>
             <?= $conteudo ?>
         </main>
     </div>
@@ -328,6 +323,11 @@ foreach (MODULES as $g) {
         if (!inp.contains(ev.target) && !drop.contains(ev.target)) { drop.style.display = 'none'; }
     });
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('<?= url('sw.js') ?>').catch(function () {});
+}
 </script>
 </body>
 </html>

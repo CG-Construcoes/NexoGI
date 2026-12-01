@@ -14,7 +14,7 @@ if (-not (Test-Path 'H:\')) {
     exit 1
 }
 
-robocopy $origem $destino /MIR /R:2 /W:2 /NFL /NDL /NP /XD .git | Out-Host
+robocopy $origem $destino /MIR /R:2 /W:2 /NFL /NDL /NP /XD .git certs | Out-Host
 if ($LASTEXITCODE -ge 8) {
     Write-Host "Backup FALHOU (codigo $LASTEXITCODE)." -ForegroundColor Red
     exit 1

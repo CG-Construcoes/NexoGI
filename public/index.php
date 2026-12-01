@@ -11,6 +11,22 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // Permissao por tela: rotas mapeadas exigem acesso via grupos do usuario
 // (msoft.UsuarioGrupoMembro -> UsuarioGrupoTelas; admin sempre passa).
 $ROTAS_TELA = [
+    'registro-ar' => 'registro-ar',
+    'registro-ar-incluir' => 'registro-ar',
+    'ar-digital' => 'ar-digital',
+    'registrar-nf' => 'ar-digital',
+    'ar-foto' => 'ar-digital',
+    'ar-foto-salvar' => 'ar-digital',
+    'ar-temp' => 'ar-digital',
+    'ar-temp-reg' => 'ar-digital',
+    'ar-temp-pdf' => 'ar-digital',
+    'ar-temp-xml' => 'ar-digital',
+    'ar-temp-converter' => 'ar-digital',
+    'ar-temp-importar' => 'ar-fila',
+    'ar-temp-excluir' => 'ar-fila',
+    'ar-imp-reg' => 'registro-ar',
+    'ar-temp-limpar' => 'ar-digital',
+    'ar-fila' => 'ar-fila',
     'followup-pedidos' => 'followup-pedidos',
     'pedidos' => 'followup-pedidos',
     'pedidos/imprimir' => 'followup-pedidos',
@@ -1148,6 +1164,47 @@ switch ($rota) {
                 }
                 exit;
             }
+            // Modal "Centros / Valor Avulso" do item 3: gerencia centros e
+            // valores avulsos do grupo direto na listagem — mesmas regras
+            // da tela de grupos (centro nao se repete entre grupos).
+            if (!empty($_POST['ajax']) && in_array((string) ($_POST['acao'] ?? ''),
+                    ['dados_grupo', 'incluir_centros', 'excluir_centro',
+                     'incluir_avulso', 'excluir_avulso'], true)) {
+                header('Content-Type: application/json; charset=utf-8');
+                try {
+                    exigir_tela('fluxo-caixa-grupos', 'alterar');
+                    $gidAv = (int) ($_POST['grupo'] ?? 0);
+                    $erros = [];
+                    if ($_POST['acao'] === 'incluir_avulso') {
+                        fc_incluir_avulso($gidAv, (string) ($_POST['descricao'] ?? ''));
+                    } elseif ($_POST['acao'] === 'excluir_avulso') {
+                        fc_excluir_avulso($gidAv, (int) ($_POST['avulso_id'] ?? 0));
+                    } elseif ($_POST['acao'] === 'incluir_centros') {
+                        $rInc = fc_incluir_centros($gidAv, (array) ($_POST['centros'] ?? []));
+                        $erros = $rInc['erros'];
+                    } elseif ($_POST['acao'] === 'excluir_centro') {
+                        fc_excluir_centro($gidAv, (string) ($_POST['centro'] ?? ''));
+                    }
+                    $rotulos = fc_centros();
+                    $lstC = [];
+                    foreach (fc_centros_do_grupo($gidAv) as $codc) {
+                        $lstC[] = ['codc' => $codc,
+                                   'rotulo' => $rotulos[$codc] ?? $codc];
+                    }
+                    $lstAv = [];
+                    foreach (fc_avulsos_do_grupo($gidAv) as $av) {
+                        $lstAv[] = ['id' => (int) $av['Avulso_Id'],
+                            'nome' => fc_avulso_rotulo($av),
+                            'valor' => $av['Avulso_Valor'] !== null
+                                ? (float) $av['Avulso_Valor'] : null];
+                    }
+                    echo json_encode(['ok' => true, 'centros' => $lstC,
+                                      'avulsos' => $lstAv, 'erros' => $erros]);
+                } catch (Throwable $t) {
+                    echo json_encode(['ok' => false, 'erro' => $t->getMessage()]);
+                }
+                exit;
+            }
             // Bases: formulario da tela enviado sem nenhuma marcada.
             if (fcs_bases_post() === []) {
                 $msgBases = 'Marque ao menos uma base (DBMGA / DBCONV).';
@@ -1278,6 +1335,12 @@ switch ($rota) {
             'centrosPorGrupo' => fcs_centros_por_grupo(),
             'avulsosPorGrupo' => fcs_avulsos_por_grupo(),
             'basesSel' => fcs_bases_salvas(),
+            'podeGrupos' => usuario_pode('fluxo-caixa-grupos', 'alterar'),
+            'centrosTodos' => usuario_pode('fluxo-caixa-grupos', 'alterar')
+                ? fc_centros() : [],
+            'ocupadosGrupos' => usuario_pode('fluxo-caixa-grupos', 'alterar')
+                ? array_map(static fn($r) => (int) $r['FCGrupo_Id'],
+                          fc_centros_em_grupos()) : [],
             'podeAtualizar' => usuario_pode('fluxo-caixa', 'alterar')]);
         break;
 
@@ -1369,6 +1432,693 @@ switch ($rota) {
         render('fluxo_caixa_relatorio', ['titulo' => 'Agrupamento de Centros de Custo',
             'active' => 'fluxo-caixa-grupos', 'grupos' => fc_relatorio()]);
         break;
+
+    case 'registro-ar':
+        exigir_login();
+        // BETA: acesso restrito ao ADMIN_EMAIL (tela vermelha p/ demais).
+        rar_beta_gate();
+        if ($metodo !== 'GET') {
+            http_response_code(405);
+            header('Allow: GET');
+            exit;
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true) ? $_GET['base'] : 'CONV';
+        $f = [];
+        foreach (['numero', 'centro', 'fornecedor', 'ini', 'fim'] as $campo) {
+            $f[$campo] = is_string($_GET[$campo] ?? '') ? trim($_GET[$campo] ?? '') : '';
+        }
+        $lista = null;
+        $ar = null;
+        $erro = '';
+        try {
+            foreach ($base === 'TODAS' ? ['CONV', 'MGA'] : [$base] as $origem) {
+                rar_banco($origem);
+            }
+            foreach (['ini', 'fim'] as $campo) {
+                if ($f[$campo] !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $f[$campo])
+                    || date('Y-m-d', strtotime($f[$campo])) !== $f[$campo])) {
+                    throw new RuntimeException('Informe datas válidas.');
+                }
+            }
+            if ($f['ini'] !== '' && $f['fim'] !== '' && $f['ini'] > $f['fim']) {
+                throw new RuntimeException('A data inicial deve ser anterior à final.');
+            }
+            if (!isset($_GET['consulta']) && !empty($_GET['id'])) {
+                $ar = rar_consultar($base, (int) $_GET['id']);
+                if (!$ar) {
+                    $erro = 'AR não encontrado nesta base.';
+                }
+            } elseif (isset($_GET['consulta']) && in_array($_GET['consulta'], ['centro', 'fornecedor'], true)) {
+                $termo = is_string($_GET['termo'] ?? '') ? trim($_GET['termo'] ?? '') : '';
+                $lista = rar_opcoes($base, $_GET['consulta'], $termo);
+            } else {
+                $lista = rar_buscar($base, $f);
+            }
+        } catch (Throwable $t) {
+            $erro = 'Falha ao consultar AR: ' . $t->getMessage();
+        }
+        if (isset($_GET['consulta'])) {
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store');
+            if ($erro !== '') {
+                http_response_code(400);
+            }
+            echo json_encode(['linhas' => $lista ?? [], 'erro' => $erro], JSON_INVALID_UTF8_SUBSTITUTE);
+            exit;
+        }
+        $descFiltro = $ar ? ['centro' => '', 'fornecedor' => '']
+            : rar_descrever_filtros($base, $f);
+        render('registro_ar', ['titulo' => 'Registro de AR', 'active' => 'registro-ar',
+            'base' => $base, 'f' => $f, 'lista' => $lista, 'ar' => $ar,
+            'erro' => $erro, 'descFiltro' => $descFiltro]);
+        break;
+
+    case 'registro-ar-incluir':
+        exigir_login();
+        rar_beta_gate();
+        // Tela de inclusao/alteracao: por enquanto so layout — nenhum
+        // acesso ao banco (teste inicial = importacao do XML da NF-e).
+        if ($metodo !== 'GET') {
+            http_response_code(405);
+            header('Allow: GET');
+            exit;
+        }
+        render('registro_ar_incluir', ['titulo' => 'Registro de AR — Incluir',
+            'active' => 'registro-ar']);
+        break;
+
+    case 'consulta-ccusto':
+        // Subconsulta padrao de Centro de Custo (pacote compartilhado).
+        // ctx=ar -> usa as bases de treino do beta do AR; demais -> env().
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b)
+                : env($b === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+        };
+        try {
+            if (isset($_GET['opcoes'])) {
+                $op = [];
+                foreach ($bases as $b) {
+                    $op[$b] = cc_opcoes($dbDe($b));
+                }
+                echo json_encode(['ok' => true, 'opcoes' => $op],
+                    JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            $f = [];
+            foreach (['empresa', 'filial', 'gnucleo', 'nucleo', 'codigo', 'nome',
+                      'especie', 'classe', 'grupo', 'agrupar'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            $f['inativos'] = ($_GET['inativos'] ?? '') === 'sim' ? 'sim' : 'nao';
+            $f['exceto'] = !empty($_GET['exceto']) ? '1' : '';
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (cc_buscar($dbDe($b), $f) as $r) {
+                    $r['base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'consulta-fornecedor':
+        // Subconsulta padrao de Fornecedor ("Consulta Credores" do legado).
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b)
+                : env($b === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+        };
+        try {
+            if (isset($_GET['opcoes'])) {
+                $op = [];
+                foreach ($bases as $b) {
+                    $op[$b] = fo_opcoes($dbDe($b));
+                }
+                echo json_encode(['ok' => true, 'opcoes' => $op],
+                    JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            $f = [];
+            foreach (['codigo', 'razao', 'fantasia', 'cpfcnpj', 'inscricao',
+                      'especie'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (fo_buscar($dbDe($b), $f) as $r) {
+                    $r['base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'consulta-natureza':
+        // Subconsulta padrao de Natureza da Operacao (Natureza_Fiscal).
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b)
+                : env($b === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+        };
+        try {
+            $f = [];
+            foreach (['origem', 'codigo', 'nome', 'es', 'opcoes'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (nf_buscar($dbDe($b), $f) as $r) {
+                    $r['base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'consulta-municipio':
+        // Lista de Municipios do ERP para o combo "Municipio de Consumo" da tela de AR.
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+            ? $_GET['base'] : 'CONV';
+        $db = $ctx === 'ar' ? rar_banco($base)
+            : env($base === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+        try {
+            echo json_encode(['ok' => true, 'opcoes' => mu_opcoes($db)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'consulta-pedido':
+        // Subconsulta padrao de Pedidos (pedidos_query ja recebe o banco).
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b)
+                : env($b === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+        };
+        $f = [];
+        foreach (['pedido', 'fornecedor', 'centro', 'nucleo', 'insumo',
+                  'data_ini', 'data_fim', 'situacao'] as $c) {
+            $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+        }
+        $f['pendentes_ar'] = !empty($_GET['pendentes']) ? '1' : '';
+        try {
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (pedidos_query($f, $dbDe($b)) as $r) {
+                    $r['Base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-pedido-itens':
+        // Itens de um Pedido para comparar com a NF na inclusao de AR (beta — treino).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+            ? $_GET['base'] : 'CONV';
+        $ped = trim((string) ($_GET['pedido'] ?? ''));
+        if ($ped === '') {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => 'Informe o número do pedido.']);
+            exit;
+        }
+        $centro = trim((string) ($_GET['centro'] ?? ''));
+        if ($centro === '') {
+            http_response_code(400);
+            echo json_encode(['ok' => false,
+                'erro' => 'Selecione o Centro de Negócio antes de informar o pedido.']);
+            exit;
+        }
+        try {
+            $d = pedido_detalhe($base, $ped, rar_banco($base), $centro);
+            if (!$d) {
+                echo json_encode(['ok' => false,
+                    'erro' => 'Pedido não encontrado para este Centro de Negócio nesta base.'],
+                    JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            echo json_encode(['ok' => true, 'cab' => $d['cab'],
+                'itens' => $d['itens'], 'base' => $d['base']],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-alias':
+        // De-para aprendido fornecedor+cProd -> insumo-sub (CGGestao.msoft).
+        // GET: ?base=&cre=&cprods=a,b,c  -> {ok, mapa:{cProd:{insumo,xprod}}}
+        // POST (json ou form): {base, cre, cprod, xprod, insumo, espec}
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+                $b = json_decode(file_get_contents('php://input'), true)
+                    ?: $_POST;
+                $base = trim((string) ($b['base'] ?? ''));
+                $cre = trim((string) ($b['cre'] ?? ''));
+                $cprod = trim((string) ($b['cprod'] ?? ''));
+                $insumo = trim((string) ($b['insumo'] ?? ''));
+                if ($base === '' || $cre === '' || $cprod === '' || $insumo === '') {
+                    throw new InvalidArgumentException('Dados incompletos.');
+                }
+                ia_salvar($base, $cre, $cprod,
+                    (string) ($b['xprod'] ?? ''), $insumo,
+                    (string) ($b['espec'] ?? ''));
+                echo json_encode(['ok' => true]);
+                exit;
+            }
+            $base = trim((string) ($_GET['base'] ?? ''));
+            $cre = trim((string) ($_GET['cre'] ?? ''));
+            $cprods = explode(',', (string) ($_GET['cprods'] ?? ''));
+            echo json_encode(['ok' => true,
+                'mapa' => ia_mapa($base, $cre, $cprods)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-foto':
+    case 'ar-digital':
+        // Nomes antigos da tela mobile — redireciona p/ Registrar N.F.
+        redirecionar('registrar-nf');
+        exit;
+
+    case 'registrar-nf':
+        // Tela mobile: fotografa/anexa a NF para a fila msoft.AR_Temp (beta).
+        exigir_login();
+        rar_beta_gate();
+        render('ar_foto', ['titulo' => 'Registrar N.F.',
+            'manifest' => 'registrar-nf.json'], 'base');
+        exit;
+
+    case 'ar-fila':
+        // Fila de capturas do AR Digital — listagem p/ importacao em lote.
+        exigir_login();
+        rar_beta_gate();
+        render('ar_fila', ['titulo' => 'Pedidos Importados — fila AR',
+            'regs' => af_listar_tudo()]);
+        exit;
+
+    case 'ar-foto-salvar':
+        // Recebe fotos[]/pdf/xml + dados do pedido e grava em msoft.AR_Temp.
+        // As fotos viram UM pdf pesquisavel (tesseract+pdfunite); a chave e
+        // extraida do XML (preferencia) ou do OCR do pdf/fotos.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $base = in_array($_POST['base'] ?? '', ['CONV', 'MGA'], true)
+                ? $_POST['base'] : '';
+            $centro = trim((string) ($_POST['centro'] ?? ''));
+            $centroNome = trim((string) ($_POST['centroNome'] ?? ''));
+            $pedido = (int) ($_POST['pedido'] ?? 0);
+            if ($base === '' || $centro === '' || $pedido <= 0) {
+                throw new InvalidArgumentException(
+                    'Informe base, centro de custo e número do pedido.');
+            }
+            // Envio leve: fotos (+pdf anexado) vao num ZIP para NF_Pdf;
+            // PDF pesquisavel e chave sao gerados depois, no "Carregar"
+            // da inclusao (af_processar / rota ar-temp-converter).
+            $imgs = [];
+            $fotos = $_FILES['fotos'] ?? null;
+            $n = $fotos && is_array($fotos['name']) ? count($fotos['name']) : 0;
+            for ($i = 0; $i < $n; $i++) {
+                if (($fotos['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                    $imgs[] = ['tmp' => $fotos['tmp_name'][$i],
+                               'name' => (string) $fotos['name'][$i]];
+                }
+            }
+            $pdfAnexo =
+                ($_FILES['pdf']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
+                    ? $_FILES['pdf']['tmp_name'] : null;
+            $bols = [];
+            $fb = $_FILES['boletos'] ?? null;
+            $nb = $fb && is_array($fb['name']) ? count($fb['name']) : 0;
+            for ($i = 0; $i < $nb; $i++) {
+                if (($fb['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                    $bols[] = ['tmp' => $fb['tmp_name'][$i],
+                               'name' => (string) $fb['name'][$i]];
+                }
+            }
+            $semBol = ($_POST['sembol'] ?? '0') === '1';
+            $xml = '';
+            if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
+            }
+            if (!$imgs && !$pdfAnexo && $xml === '') {
+                throw new InvalidArgumentException(
+                    'Anexe ao menos uma foto ou PDF da nota.');
+            }
+            $blob = '';
+            // foto dedicada da chave: o celular tenta o codigo de barras
+            // (ZXing) e manda 'chave'; sem ela, o servidor faz OCR do
+            // close-up — bem mais confiavel que a pagina inteira
+            $chaveFoto =
+                ($_FILES['chaveFoto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
+                    ? $_FILES['chaveFoto']['tmp_name'] : null;
+            if ($imgs || $chaveFoto !== null || $bols) {
+                $zp = af_fotos_zip($imgs, $pdfAnexo, $chaveFoto, $bols);
+                $blob = (string) file_get_contents($zp);
+                @unlink($zp);
+            } elseif ($pdfAnexo !== null) {
+                $blob = (string) file_get_contents($pdfAnexo);
+            }
+            $chave = $xml !== '' ? af_xml_chave($xml) : null;
+            if ($chave === null) {
+                $dig = preg_replace('/\D/', '', (string) ($_POST['chave'] ?? ''));
+                if (strlen($dig) === 44 && ar_chave_dv_ok($dig)) {
+                    $chave = $dig;
+                }
+            }
+            if ($chave === null && $chaveFoto !== null) {
+                $chave = af_chave_da_foto($chaveFoto);
+            }
+            // pedido pode gerar varias NFs/ARs — mas avisa antes: se ja
+            // houver nota neste pedido (pendente ou importada) ou se a
+            // propria NF ja estiver registrada, pede confirmacao
+            if (($_POST['forcar'] ?? '') !== '1') {
+                $avisos = [];
+                if ($chave !== null) {
+                    $dup = af_nf_duplicada($chave);
+                    if ($dup && $dup['temp_id']) {
+                        $avisos[] = 'Esta nota fiscal já foi registrada'
+                            . ($dup['nf'] !== '' && $dup['nf'] !== null
+                                ? ' (NF nº ' . $dup['nf'] . ')' : '')
+                            . ' — registro #' . $dup['temp_id'] . ' na fila.';
+                    }
+                }
+                $exist = af_existentes($base, $centro, $pedido);
+                if ($exist) {
+                    $lista = [];
+                    foreach ($exist as $e) {
+                        $lista[] = ($e['Doc_Numero']
+                            ? 'NF ' . $e['Doc_Numero']
+                            : 'reg. #' . $e['AR_Temp_Id'])
+                            . ($e['ImportadoEm'] ? '' : ' (pendente)');
+                    }
+                    $avisos[] = 'Já existe(m) ' . count($exist)
+                        . ' nota(s) lançada(s) neste pedido: '
+                        . implode(', ', $lista) . '.';
+                }
+                if ($avisos) {
+                    $avisos[] = 'Deseja continuar e anexar outra nota fiscal?';
+                    echo json_encode(['ok' => false, 'confirma' => true,
+                        'aviso' => implode("\n\n", $avisos)],
+                        JSON_INVALID_UTF8_SUBSTITUTE);
+                    exit;
+                }
+            }
+            $campos = json_encode(
+                ['sem_boletos' => $semBol, 'boletos' => count($bols)]);
+            $id = af_salvar($base, $centro, $centroNome, $pedido, $chave,
+                $campos);
+            if ($blob !== '') { af_blob_salvar($id, 'NF_Pdf', $blob); }
+            if ($xml !== '') { af_blob_salvar($id, 'NF_Xml', $xml); }
+            echo json_encode(['ok' => true, 'id' => $id, 'chave' => $chave]);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp':
+        // Lista os envios do mobile p/ base+centro+pedido (botao Carregar).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+                ? $_GET['base'] : 'CONV';
+            $centro = trim((string) ($_GET['centro'] ?? ''));
+            $pedido = (int) ($_GET['pedido'] ?? 0);
+            echo json_encode(['ok' => true,
+                'regs' => af_listar($base, $centro, $pedido)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-reg':
+        // Um registro da fila (chave + xml + campos) p/ preencher a inclusao.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $r = af_get((int) ($_GET['id'] ?? 0));
+        if (!$r) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'erro' => 'Registro não encontrado.']);
+            exit;
+        }
+        echo json_encode(['ok' => true, 'reg' => $r],
+            JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+
+    case 'ar-temp-converter':
+        // POST {id}: gera o PDF pesquisavel das fotos e extrai a chave
+        // de acesso (roda sob demanda no "Carregar" da inclusao).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            echo json_encode(['ok' => true, 'chave' => af_processar($id)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-importar':
+        // POST {id}: pipeline completo do "Importar Dados" da fila —
+        // pdf->chave, XML pela SEFAZ/Sefin (certificados A1), parse,
+        // grava AR_Imp* e calcula as divergencias Pedido x NF.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            $r = af_importar($id);
+            if (!$r['ok']) {
+                http_response_code(400);
+                echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-imp-reg':
+        // Dados importados de um registro da fila (AR_Imp*) p/ preencher
+        // a tela de inclusao — ja parseados, sem devolver o XML.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $id = (int) ($_GET['id'] ?? 0);
+        $imp = af_imp_get($id);
+        $reg = query('SELECT AR_Temp_Id, Pedido_CentroNumero, NF_Chave,
+                ErroImp,
+                CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf
+            FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
+        if (!$reg) {
+            http_response_code(404);
+            echo json_encode(['ok' => false,
+                'erro' => 'Registro não encontrado.']);
+            exit;
+        }
+        // sem importacao (imp=null) a tela ainda recebe chave + pdf p/
+        // preenchimento manual
+        echo json_encode(['ok' => true, 'imp' => $imp,
+            'reg' => $reg[0]], JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+
+    case 'ar-temp-limpar':
+        // POST {base,centro,pedido}: remove os envios do pedido da fila
+        // (botao Concluir da inclusao do AR — a fila e temporaria).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $base = in_array($_POST['base'] ?? '', ['CONV', 'MGA'], true)
+                ? $_POST['base'] : '';
+            $centro = trim((string) ($_POST['centro'] ?? ''));
+            $pedido = (int) ($_POST['pedido'] ?? 0);
+            if ($base === '' || $centro === '' || $pedido <= 0) {
+                throw new InvalidArgumentException('Dados incompletos.');
+            }
+            echo json_encode(['ok' => true,
+                'removidos' => af_limpar($base, $centro, $pedido)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-excluir':
+        // POST {id}: remove um registro da fila (+ dados importados).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            echo json_encode(['ok' => true,
+                'removidos' => af_excluir($id)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-pdf':
+        // Devolve o PDF das fotos da NF (abre no navegador).
+        exigir_login();
+        rar_beta_gate();
+        $pdf = af_pdf((int) ($_GET['id'] ?? 0));
+        if ($pdf === null) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="nf.pdf"');
+        header('Cache-Control: no-store');
+        echo $pdf;
+        exit;
+
+    case 'ar-temp-xml':
+        // POST do XML importado manualmente depois do Carregar (guarda na
+        // fila p/ consulta posterior e extrai a chave).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+            $xml = (string) file_get_contents('php://input');
+            if ($id <= 0 || $xml === '') {
+                throw new InvalidArgumentException('Dados incompletos.');
+            }
+            echo json_encode(['ok' => true,
+                'chave' => af_xml_atualizar($id, $xml)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
 
     case 'dre-ano':
     case 'dre-mes':
