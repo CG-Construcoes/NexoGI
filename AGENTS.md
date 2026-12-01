@@ -84,6 +84,8 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
 - SQL sempre com parametros (`?`); nunca concatenar entrada do usuario
 - Senhas: coluna `msoft.Usuarios.SenhaHashPHP` (`password_hash`). A coluna `SenhaHash` (scrypt) e do Python
 - Depois de mudar codigo: `bash scripts/verificar_sintaxe.sh` e rodar o backup para o Drive
+- PR: antes de abrir, registrar no CHANGELOG.md o resumo do que mudou desde o
+  PR anterior (uma secao por PR, mais recente no topo) — e o historico do produto
 
 ## Fluxo Git (2026-10-14)
 - Repositorio local = `H:\Meu Drive\Msoft-PHP` (o git pull/commit/push roda aqui;
