@@ -1,0 +1,708 @@
+<?php
+declare(strict_types=1);
+
+/** Registro de AR — tela mobile /ar-foto: fotos/PDF/XML da NF vao para a
+ *  fila msoft.AR_Temp (CGGestao) ate serem carregados na inclusao do AR.
+ *  Registros NAO sao apagados apos o carregamento (consulta posterior). */
+
+/** Insere o registro (campos escalares) e devolve o AR_Temp_Id. */
+function af_salvar(string $base, string $centroCod, string $centroNome,
+                   int $pedido, ?string $chave, ?string $campos): int
+{
+    $rows = query('INSERT INTO msoft.AR_Temp
+        (Base, Centro_Cod, Centro_Nome, Pedido_CentroNumero,
+         NF_Chave, Campos, Usuario)
+        OUTPUT INSERTED.AR_Temp_Id AS id
+        VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [$base, $centroCod, $centroNome, $pedido, $chave, $campos,
+         (string) ($_SESSION['usuario'] ?? '')]);
+    return (int) ($rows[0]['id'] ?? 0);
+}
+
+/** Grava um blob (NF_Pdf / NF_Xml). Envia como literal hexadecimal com
+ *  CONVERT(varbinary(max), '0x..', 1) — funciona nos dois drivers
+ *  (pdo_sqlsrv e pdo_odbc, que inlinaria o param como nvarchar e
+ *  corromperia os bytes). */
+function af_blob_salvar(int $id, string $coluna, string $dados): void
+{
+    if (!in_array($coluna, ['NF_Pdf', 'NF_Xml'], true)) {
+        throw new InvalidArgumentException('Coluna inválida.');
+    }
+    execute("UPDATE msoft.AR_Temp SET {$coluna}
+        = CONVERT(varbinary(max), ?, 1) WHERE AR_Temp_Id = ?",
+        ['0x' . bin2hex($dados), $id]);
+}
+
+/** Remove da fila todos os envios do pedido — chamado pelo "Confirmar"
+ *  da inclusao do AR (a fila e temporaria: depois de incluida a AR,
+ *  os registros somem, inclusive os que falharam na importacao).
+ *  Apaga antes as importacoes (AR_Imp — itens/parcelas/divergencias
+ *  caem em cascade; AR_Imp nao tem FK p/ AR_Temp, ficariam orfas). */
+function af_limpar(string $base, string $centro, int $pedido): int
+{
+    execute('DELETE ai FROM msoft.AR_Imp ai
+        JOIN msoft.AR_Temp t ON t.AR_Temp_Id = ai.AR_Temp_Id
+        WHERE t.Base = ? AND t.Centro_Cod = ? AND t.Pedido_CentroNumero = ?',
+        [$base, $centro, $pedido]);
+    return execute('DELETE FROM msoft.AR_Temp
+        WHERE Base = ? AND Centro_Cod = ? AND Pedido_CentroNumero = ?',
+        [$base, $centro, $pedido]);
+}
+
+/** Exclui UM registro da fila (+ AR_Imp — filhas caem em cascade). */
+function af_excluir(int $id): int
+{
+    execute('DELETE FROM msoft.AR_Imp WHERE AR_Temp_Id = ?', [$id]);
+    return execute('DELETE FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
+}
+
+/** Lista os envios do mobile para o pedido (botao Carregar da inclusao). */
+function af_listar(string $base, string $centro, int $pedido): array
+{
+    return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ErroImp,
+            CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
+            CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
+            CASE WHEN ai.AR_Imp_Id IS NULL THEN 0 ELSE 1 END temImp,
+            t.Usuario, CONVERT(varchar(19), t.CriadoEm, 120) CriadoEm
+        FROM msoft.AR_Temp t
+        LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
+        WHERE t.Base = ? AND t.Centro_Cod = ? AND t.Pedido_CentroNumero = ?
+        ORDER BY t.AR_Temp_Id DESC', [$base, $centro, $pedido]);
+}
+
+/** Fila inteira p/ a tela de importacao em lote (todos os pedidos
+ *  com captura pendente, do mais novo ao mais antigo). */
+function af_listar_tudo(int $limite = 500): array
+{
+    return query('SELECT TOP ' . (int) $limite . '
+        t.AR_Temp_Id, t.Base, t.Centro_Cod, t.Centro_Nome,
+        t.Pedido_CentroNumero, t.NF_Chave,
+        CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
+        CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
+        CONVERT(varchar(19), t.ImportadoEm, 120) ImportadoEm, t.QtdDiv,
+        t.ErroImp,
+        ai.Ped_Fornecedor, ai.Ped_Valor,
+        t.Usuario, CONVERT(varchar(19), t.CriadoEm, 120) CriadoEm
+        FROM msoft.AR_Temp t
+        LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
+        ORDER BY t.CriadoEm DESC');
+}
+
+/** Registros ja existentes na fila para o pedido — usados no aviso
+ *  "ja existe nota lancada neste pedido" (pedido pode ter varias NFs). */
+function af_existentes(string $base, string $centro, int $pedido): array
+{
+    return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ImportadoEm,
+            ai.Doc_Numero
+        FROM msoft.AR_Temp t
+        LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
+        WHERE t.Base = ? AND t.Centro_Cod = ? AND t.Pedido_CentroNumero = ?
+        ORDER BY t.AR_Temp_Id', [$base, $centro, $pedido]);
+}
+
+/** Extrai numero e CNPJ do emitente da chave (NF-e 44 / NFS-e 50). */
+function af_chave_dados(string $chave): array
+{
+    if (strlen($chave) === 44) {
+        return ['num' => ltrim(substr($chave, 25, 9), '0'),
+                'doc' => substr($chave, 6, 14)];
+    }
+    if (strlen($chave) === 50) {
+        return ['num' => ltrim(substr($chave, 23, 13), '0'),
+                'doc' => substr($chave, 9, 14)];
+    }
+    return ['num' => '', 'doc' => ''];
+}
+
+/** A nota ja foi registrada? Procura pela chave inteira na fila
+ *  (pendente ou importada) e por numero+emitente na AR_Imp. */
+function af_nf_duplicada(string $chave): ?array
+{
+    $d = af_chave_dados($chave);
+    $r = query('SELECT t.AR_Temp_Id, ai.Doc_Numero
+        FROM msoft.AR_Temp t
+        LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
+        WHERE t.NF_Chave = ?', [$chave]);
+    if ($r) {
+        return ['temp_id' => (int) $r[0]['AR_Temp_Id'],
+                'nf' => $r[0]['Doc_Numero'] ?: $d['num']];
+    }
+    if ($d['num'] === '' || $d['doc'] === '') { return null; }
+    $r = query('SELECT AR_Temp_Id, Doc_Numero FROM msoft.AR_Imp
+        WHERE Doc_Numero = ? AND Emit_Doc = ?', [$d['num'], $d['doc']]);
+    if ($r) {
+        return ['temp_id' => (int) $r[0]['AR_Temp_Id'],
+                'nf' => $r[0]['Doc_Numero']];
+    }
+    return ['temp_id' => null, 'nf' => $d['num']];
+}
+
+/** Um registro completo (sem o PDF — esse sai por ar-temp-pdf). */
+function af_get(int $id): ?array
+{
+    $r = query('SELECT AR_Temp_Id, Base, Centro_Cod, Centro_Nome,
+            Pedido_CentroNumero, NF_Chave, NF_Xml, Campos, Usuario,
+            CONVERT(varchar(19), CriadoEm, 120) CriadoEm,
+            CONVERT(varchar(19), ImportadoEm, 120) ImportadoEm, QtdDiv,
+            ErroImp,
+            CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf
+        FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
+    if (!$r) { return null; }
+    $r = $r[0];
+    $r['NF_Xml'] = $r['NF_Xml'] === null ? null : af_blob_str($r['NF_Xml']);
+    return $r;
+}
+
+/** Bytes do PDF de um registro (ou null). */
+function af_pdf(int $id): ?string
+{
+    $r = query('SELECT NF_Pdf FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
+    if (!$r || $r[0]['NF_Pdf'] === null) { return null; }
+    return af_blob_str($r[0]['NF_Pdf']);
+}
+
+/** Grava/atualiza o XML de um registro e extrai a chave dele. */
+function af_xml_atualizar(int $id, string $xml): ?string
+{
+    $chave = af_xml_chave($xml);
+    af_blob_salvar($id, 'NF_Xml', $xml);
+    execute('UPDATE msoft.AR_Temp SET ErroImp = NULL WHERE AR_Temp_Id = ?',
+        [$id]);
+    if ($chave !== null) {
+        execute('UPDATE msoft.AR_Temp SET NF_Chave = ? WHERE AR_Temp_Id = ?',
+            [$chave, $id]);
+    }
+    return $chave;
+}
+
+function af_blob_str(mixed $v): string
+{
+    return is_resource($v) ? (string) stream_get_contents($v) : (string) $v;
+}
+
+/** Junta os arquivos enviados num ZIP temporario (fotos -> pag01.ext;
+ *  boletos -> bol01.ext; um PDF anexado -> anexo.pdf) e devolve o
+ *  caminho do zip. O envio fica leve: PDF pesquisavel + chave sao
+ *  gerados sob demanda, no "Importar Dados" da fila (af_processar). */
+function af_fotos_zip(array $imgs, ?string $pdfAnexo,
+                      ?string $chaveFoto = null, array $bols = []): string
+{
+    $zip = tempnam(sys_get_temp_dir(), 'nfzip_');
+    $z = new ZipArchive();
+    if ($z->open($zip, ZipArchive::OVERWRITE) !== true) {
+        throw new RuntimeException('Falha ao montar o pacote de imagens.');
+    }
+    if ($chaveFoto !== null) {
+        $z->addFile($chaveFoto, 'chave.jpg');
+    }
+    $extOk = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
+    foreach ($imgs as $i => $a) {
+        $ext = strtolower(pathinfo((string) ($a['name'] ?? ''), PATHINFO_EXTENSION));
+        $ext = in_array($ext, $extOk, true) ? '.' . $ext : '.jpg';
+        $z->addFile($a['tmp'],
+            'pag' . str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT) . $ext);
+    }
+    foreach ($bols as $i => $a) {
+        $ext = strtolower(pathinfo((string) ($a['name'] ?? ''), PATHINFO_EXTENSION));
+        $ext = in_array($ext, $extOk, true) ? '.' . $ext : '.jpg';
+        $z->addFile($a['tmp'],
+            'bol' . str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT) . $ext);
+    }
+    if ($pdfAnexo !== null) {
+        $z->addFile($pdfAnexo, 'anexo.pdf');
+    }
+    $z->close();
+    return $zip;
+}
+
+/** OCR da foto dedicada da chave de acesso (close-up): varias
+ *  segmentacoes + whitelist de digitos. Devolve os 44 digitos ou null. */
+function af_chave_da_foto(string $foto): ?string
+{
+    $prep = ar_prepara_imagem($foto);
+    if ($prep === $foto) {
+        // formato que o gd nao le (HEIC do iPhone) — converte antes
+        $conv = $foto . '.jpg';
+        shell_exec('heif-convert ' . escapeshellarg($foto)
+            . ' ' . escapeshellarg($conv) . ' 2>/dev/null');
+        if (is_file($conv)) {
+            $prep = ar_prepara_imagem($conv);
+            @unlink($conv);
+        }
+    }
+    $alvo = escapeshellarg($prep);
+    $txt = (string) shell_exec("tesseract $alvo stdout -l por 2>/dev/null");
+    foreach (['--psm 11 -l por',
+              '--psm 6 -c tessedit_char_whitelist=0123456789',
+              '--psm 7 -c tessedit_char_whitelist=0123456789'] as $op) {
+        if (ar_extrair_chave($txt) !== null) { break; }
+        $txt .= "\n" . (string) shell_exec(
+            "tesseract $alvo stdout $op 2>/dev/null");
+    }
+    if ($prep !== $foto) { @unlink($prep); }
+    return ar_extrair_chave($txt);
+}
+
+/** Une pdfs com pdfunite; devolve os bytes do pdf unido. */
+function af_pdfunite(array $pags): string
+{
+    $uni = tempnam(sys_get_temp_dir(), 'nfuni_');
+    shell_exec('pdfunite ' . implode(' ', array_map('escapeshellarg', $pags))
+        . ' ' . escapeshellarg($uni));
+    $r = (string) @file_get_contents($uni);
+    @unlink($uni);
+    return $r;
+}
+
+/** Processamento sob demanda no "Carregar": se o blob gravado for o ZIP
+ *  das fotos, monta o PDF pesquisavel (tesseract+pdfunite), grava de
+ *  volta em NF_Pdf e extrai a chave de acesso; se for um PDF pronto,
+ *  apenas extrai a chave. Devolve a chave (ou a ja existente). */
+function af_processar(int $id): ?string
+{
+    $r = query('SELECT NF_Chave, NF_Pdf FROM msoft.AR_Temp
+        WHERE AR_Temp_Id = ?', [$id]);
+    if (!$r) { throw new RuntimeException('Registro não encontrado.'); }
+    $chave = $r[0]['NF_Chave'];
+    if ($r[0]['NF_Pdf'] === null) { return $chave; }
+    $dados = af_blob_str($r[0]['NF_Pdf']);
+    if (str_starts_with($dados, 'PK')) {
+        // pacote zip das fotos: extrai e monta o pdf pesquisavel
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfz_' . uniqid();
+        @mkdir($dir);
+        $zp = $dir . DIRECTORY_SEPARATOR . 'pacote.zip';
+        file_put_contents($zp, $dados);
+        $z = new ZipArchive();
+        $z->open($zp);
+        $z->extractTo($dir);
+        $z->close();
+        @unlink($zp);
+        $imgs = glob($dir . DIRECTORY_SEPARATOR . 'pag*') ?: [];
+        sort($imgs);
+        $bols = glob($dir . DIRECTORY_SEPARATOR . 'bol*') ?: [];
+        sort($bols);
+        $imgs = array_merge($imgs, $bols);
+        $pags = [];
+        if ($imgs) {
+            $t = af_fotos_pdf($imgs);
+            if ($t !== '') { $pags[] = $t; }
+        }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'anexo*.pdf') ?: [] as $a) {
+            $pags[] = $a;
+        }
+        if ($pags) {
+            $pdf = count($pags) === 1
+                ? (string) file_get_contents($pags[0])
+                : af_pdfunite($pags);
+            if ($pdf !== '') {
+                af_blob_salvar($id, 'NF_Pdf', $pdf);
+                $dados = $pdf;
+            }
+        }
+        foreach ($pags as $p) { @unlink($p); }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+            @unlink($f);
+        }
+        @rmdir($dir);
+    }
+    if ($chave === null && $dados !== '') {
+        $tmp = tempnam(sys_get_temp_dir(), 'nf_');
+        file_put_contents($tmp, $dados);
+        $chave = ar_extrair_chave(ar_texto_pdf($tmp));
+        @unlink($tmp);
+        if ($chave !== null) {
+            execute('UPDATE msoft.AR_Temp SET NF_Chave = ? WHERE AR_Temp_Id = ?',
+                [$chave, $id]);
+        }
+    }
+    return $chave;
+}
+
+/** Chave de acesso a partir do XML da NF-e (atributo Id do infNFe). */
+function af_xml_chave(string $xml): ?string
+{
+    if (preg_match('/NFe(\d{44})/', $xml, $m) && ar_chave_dv_ok($m[1])) {
+        return $m[1];
+    }
+    return ar_extrair_chave($xml);
+}
+
+/** Importacao completa de um registro da fila ("Importar Dados" do
+ *  /ar-fila): garante chave (pdf+ocr), baixa o XML pela SEFAZ/Sefin
+ *  com os certificados A1, faz o parse, grava AR_Imp* e calcula as
+ *  divergencias Pedido x NF no servidor. Devolve ['ok','etapa','chave',
+ *  'div','erro']. */
+function af_importar(int $id): array
+{
+    $reg = af_get($id);
+    if (!$reg) {
+        return ['ok' => false, 'etapa' => 'registro',
+                'erro' => 'Registro não encontrado.'];
+    }
+    if (trim((string) ($reg['ErroImp'] ?? '')) !== '') {
+        return ['ok' => false, 'etapa' => 'erro',
+                'erro' => $reg['ErroImp']];
+    }
+    // 1) garante a chave: se so houver o pacote de fotos, gera o PDF
+    //    pesquisavel e extrai os 44/50 digitos
+    $chave = preg_replace('/\D/', '', (string) ($reg['NF_Chave'] ?? ''));
+    if ($chave === '' && $reg['temPdf']) {
+        $chave = (string) af_processar($id);
+    }
+    $xml = (string) ($reg['NF_Xml'] ?? '');
+    $falha = static function (string $etapa, string $erro,
+                             ?string $ch = null) use ($id): array {
+        execute('UPDATE msoft.AR_Temp SET ErroImp = ? WHERE AR_Temp_Id = ?',
+            [$erro, $id]);
+        return ['ok' => false, 'etapa' => $etapa, 'chave' => $ch,
+                'erro' => $erro];
+    };
+    if (strlen($chave) !== 44 && strlen($chave) !== 50 && $xml === '') {
+        execute('UPDATE msoft.AR_Temp SET ImportadoEm = NULL, QtdDiv = NULL
+            WHERE AR_Temp_Id = ?', [$id]);
+        return $falha('chave', 'Chave não identificada.');
+    }
+    // 2) baixa o XML se ainda nao existir (anexado manualmente conta)
+    if ($xml === '') {
+        $r = sefaz_baixar_pela_chave($chave);
+        if (!$r['xml']) {
+            $erro = $r['msg'] !== '' ? $r['msg'] : 'XML não localizado.';
+            if (preg_match('/fora de prazo|632/i', $erro)) {
+                $erro = 'A nota fiscal está fora do prazo de consulta '
+                    . 'online.';
+            }
+            return $falha('xml', $erro, $chave);
+        }
+        $xml = $r['xml'];
+        af_xml_atualizar($id, $xml);
+    }
+    // 3) parse + grava nas tabelas normalizadas
+    try {
+        $imp = af_xml_parse($xml);
+    } catch (Throwable $t) {
+        return $falha('xml', 'XML inválido: ' . $t->getMessage(), $chave);
+    }
+    // 4) divergencias Pedido x NF (mesma regra do comparador da tela)
+    $div = af_divergencias($reg['Base'], $reg['Centro_Cod'],
+        (int) $reg['Pedido_CentroNumero'], $imp);
+    $imp['divs'] = $div['divs'];
+    $imp['itens'] = $div['itens'];
+    $imp['cab']['ped_forn'] = $div['ped_forn'];
+    $imp['cab']['ped_total'] = $div['ped_total'];
+    af_imp_gravar($id, $imp);
+    $qtdDiv = count($div['divs']);
+    execute('UPDATE msoft.AR_Temp
+        SET ImportadoEm = sysdatetime(), QtdDiv = ?, ErroImp = NULL
+        WHERE AR_Temp_Id = ?', [$qtdDiv, $id]);
+    return ['ok' => true, 'etapa' => 'fim', 'chave' => $chave,
+            'div' => $qtdDiv, 'tipo' => $imp['tipo'],
+            'forn' => $div['ped_forn'], 'vlr' => $div['ped_total']];
+}
+
+/** Parse do XML da NF em array normalizado (cab + itens + parcelas).
+ *  Aceita NF-e (infNFe) e, de forma minima, NFS-e nacional. */
+function af_xml_parse(string $xml): array
+{
+    $prev = libxml_use_internal_errors(true);
+    $doc = new DOMDocument();
+    if (!$doc->loadXML($xml)) {
+        libxml_use_internal_errors($prev);
+        throw new RuntimeException('não é um XML válido');
+    }
+    libxml_use_internal_errors($prev);
+    $xp = new DOMXPath($doc);
+    $tx = static function (DOMNode $ctx, string $tag) use ($xp): string {
+        $n = $xp->query('./*[local-name()="' . $tag . '"]', $ctx);
+        return $n && $n->length ? trim((string) $n->item(0)->textContent) : '';
+    };
+    $num = static function (DOMNode $ctx, string $tag) use ($tx): float {
+        return (float) $tx($ctx, $tag);
+    };
+    $one = static function (string $path) use ($xp): ?DOMNode {
+        $n = $xp->query($path);
+        return $n && $n->length ? $n->item(0) : null;
+    };
+    $cab = ['chave' => null, 'numero' => null, 'serie' => null, 'data' => null,
+            'natop' => null, 'emit_doc' => null, 'emit_nome' => null,
+            'dest_doc' => null, 'uf' => null, 'mun_cod' => null,
+            'vNF' => null, 'vIPI' => null, 'vDesc' => null, 'vOutro' => null,
+            'vICMS' => null, 'vST' => null, 'infAdic' => null];
+    $itens = []; $parcs = [];
+    $inf = $one('//*[local-name()="infNFe"]');
+    if ($inf) {
+        $cab['chave'] = preg_replace('/^NFe/', '',
+            (string) $inf->attributes->getNamedItem('Id')->nodeValue);
+        foreach (['ide', 'emit', 'dest'] as $t) {
+            ${'e_' . $t} = $one('.//*[local-name()="infNFe"]/*[local-name()="'
+                . $t . '"]') ?: $inf;
+        }
+        $e_enderEmit = $one('.//*[local-name()="infNFe"]/*[local-name()="emit"]'
+            . '/*[local-name()="enderEmit"]') ?: $inf;
+        $tot = $one('//*[local-name()="ICMSTot"]') ?: $inf;
+        $cab['numero'] = $tx($e_ide, 'nNF');
+        $cab['serie'] = $tx($e_ide, 'serie');
+        $cab['data'] = substr($tx($e_ide, 'dhEmi') ?: $tx($e_ide, 'dEmi'), 0, 19);
+        $cab['natop'] = $tx($e_ide, 'natOp');
+        $cab['emit_doc'] = $tx($e_emit, 'CNPJ') ?: $tx($e_emit, 'CPF');
+        $cab['emit_nome'] = $tx($e_emit, 'xNome');
+        $cab['dest_doc'] = $e_dest !== $inf
+            ? ($tx($e_dest, 'CNPJ') ?: $tx($e_dest, 'CPF')) : null;
+        $cab['uf'] = $tx($e_enderEmit, 'UF');
+        $cab['mun_cod'] = $tx($e_enderEmit, 'cMun');
+        $cab['vNF'] = $num($tot, 'vNF');
+        $cab['vIPI'] = $num($tot, 'vIPI');
+        $cab['vDesc'] = $num($tot, 'vDesc');
+        $cab['vOutro'] = $num($tot, 'vOutro');
+        $cab['vICMS'] = $num($tot, 'vICMS');
+        $cab['vST'] = $num($tot, 'vST');
+        $infAd = $one('//*[local-name()="infAdic"]');
+        $cab['infAdic'] = $infAd
+            ? ($tx($infAd, 'infCpl') ?: $tx($infAd, 'infAdFisco')) : null;
+        foreach ($xp->query('.//*[local-name()="infNFe"]/*[local-name()="det"]')
+                 ?: [] as $i => $det) {
+            $p = $xp->query('./*[local-name()="prod"]', $det);
+            $prod = $p && $p->length ? $p->item(0) : $det;
+            $im = $xp->query('./*[local-name()="imposto"]', $det);
+            $imp = $im && $im->length ? $im->item(0) : $det;
+            $itens[] = ['seq' => $i + 1, 'pedIx' => $i + 1,
+                'cprod' => $tx($prod, 'cProd'), 'xprod' => $tx($prod, 'xProd'),
+                'unid' => $tx($prod, 'uCom'), 'qtd' => $num($prod, 'qCom'),
+                'vun' => $num($prod, 'vUnCom'), 'vprod' => $num($prod, 'vProd'),
+                'vdesc' => $num($prod, 'vDesc'), 'vipi' => $num($imp, 'vIPI')];
+        }
+        foreach ($xp->query('//*[local-name()="dup"]') ?: [] as $i => $dup) {
+            $parcs[] = ['seq' => $i + 1, 'nDup' => $tx($dup, 'nDup'),
+                'dVenc' => substr($tx($dup, 'dVenc'), 0, 10) ?: null,
+                'vDup' => $num($dup, 'vDup')];
+        }
+        return ['tipo' => 'nfe', 'cab' => $cab,
+                'itens' => $itens, 'parcs' => $parcs, 'divs' => []];
+    }
+    // NFS-e nacional: campos minimos (sem itens/parcelas)
+    $nfse = $one('//*[local-name()="infNFSe"]')
+        ?: $one('//*[local-name()="NFSe"]');
+    if (!$nfse) {
+        throw new RuntimeException('tag infNFe/infNFSe não encontrada');
+    }
+    $cab['chave'] = (string) ($one('//*[local-name()="chNFSe"]')
+        ?->textContent ?? '') ?: null;
+    $cab['numero'] = (string) ($one('//*[local-name()="nNFSe"]')
+        ?->textContent ?? '') ?: null;
+    $cab['data'] = substr((string) ($one('//*[local-name()="dhProc"]')
+        ?->textContent ?? ''), 0, 19) ?: null;
+    $prest = $one('//*[local-name()="emit"]') ?: $nfse;
+    $cab['emit_doc'] = $tx($prest, 'CNPJ') ?: $tx($prest, 'CPF');
+    $cab['emit_nome'] = $tx($prest, 'xNome');
+    $toma = $one('//*[local-name()="toma"]');
+    if ($toma) {
+        $cab['dest_doc'] = $tx($toma, 'CNPJ') ?: $tx($toma, 'CPF');
+    }
+    $cab['vNF'] = (float) (($one('//*[local-name()="vLiq"]')
+        ?->textContent ?? '') ?: ($one('//*[local-name()="vServPrest"]')
+        ?->textContent ?? 0));
+    return ['tipo' => 'nfse', 'cab' => $cab,
+            'itens' => $itens, 'parcs' => $parcs, 'divs' => []];
+}
+
+/** Divergencias Pedido x NF no servidor — mesma regra do comparador
+ *  da tela: pedIx inicial = seq, alias (Insumo_Alias) reatribui pelo
+ *  cProd do fornecedor; itens da NF repetidos somam; tolerancias
+ *  qtd 0,005 / valor 0,01. Devolve itens c/ pedIx + linhas de
+ *  divergencia prontas para a AR_Imp_Div. */
+function af_divergencias(string $base, string $centro, int $pedido,
+                         array $imp): array
+{
+    $itens = $imp['itens'];
+    $d = null;
+    try {
+        $d = pedido_detalhe($base, (string) $pedido, rar_banco($base), $centro);
+    } catch (Throwable) {
+        $d = null;
+    }
+    if (!$d || !$d['itens']) {
+        // pedido nao encontrado: todos os itens da NF ficam divergentes
+        $divs = [];
+        foreach ($itens as $nf) {
+            $divs[] = ['item' => '—', 'cod' => $nf['cprod'],
+                'desc' => $nf['xprod'], 'qPed' => null, 'qNf' => $nf['qtd'],
+                'dQ' => null, 'tPed' => null, 'tNf' => $nf['vprod'],
+                'dV' => null, 'obs' => 'Pedido não encontrado'];
+        }
+        return ['itens' => $itens, 'divs' => $divs,
+                'ped_forn' => null, 'ped_total' => null];
+    }
+    $pedItens = $d['itens'];
+    $pedTotal = 0.0;
+    foreach ($pedItens as $pd) {
+        $pedTotal += (float) ($pd['Total_Item'] ?? 0);
+    }
+    // alias aprendidos: cProd -> insumo -> nº do item do pedido
+    $cre = trim((string) ($d['cab']['Cre_Cod'] ?? ''));
+    $mapa = $cre !== '' ? ia_mapa($base, $cre,
+        array_column($itens, 'cprod')) : [];
+    if ($mapa) {
+        foreach ($itens as &$nf) {
+            $a = $mapa[$nf['cprod']] ?? null;
+            if (!$a) { continue; }
+            foreach ($pedItens as $i => $pd) {
+                if (($pd['Insumo_CodC'] ?? '') === $a['insumo']) {
+                    $v = (int) $pd['PedItem_Item'] ?: ($i + 1);
+                    $nf['pedIx'] = $v;
+                    break;
+                }
+            }
+        }
+        unset($nf);
+    }
+    // agrupa NF por item do pedido (ordena estavel por pedIx+seq)
+    usort($itens, static fn($a, $b) =>
+        ($a['pedIx'] <=> $b['pedIx']) ?: ($a['seq'] <=> $b['seq']));
+    $grupos = [];
+    foreach ($itens as $nf) { $grupos[$nf['pedIx']][] = $nf; }
+    $divs = []; $usados = [];
+    foreach ($pedItens as $i => $pd) {
+        $num = (int) $pd['PedItem_Item'] ?: ($i + 1);
+        $g = $grupos[$num] ?? [];
+        $usados[$num] = true;
+        $sq = 0.0; $sv = 0.0;
+        foreach ($g as $nf) { $sq += $nf['qtd']; $sv += $nf['vprod']; }
+        $qp = (float) ($pd['PedItem_Quantidade'] ?? 0);
+        $tp = (float) ($pd['Total_Item'] ?? 0);
+        $falta = !$g;
+        $difQ = abs($sq - $qp) > 0.005;
+        $difV = abs($sv - $tp) > 0.01;
+        if (!$falta && !$difQ && !$difV) { continue; }
+        $divs[] = ['item' => (string) $pd['PedItem_Item'],
+            'cod' => $pd['Insumo_CodC'] ?? '',
+            'desc' => $pd['Especificacao'] ?? '',
+            'qPed' => $qp, 'qNf' => $falta ? null : $sq,
+            'dQ' => $falta ? null : $sq - $qp,
+            'tPed' => $tp, 'tNf' => $falta ? null : $sv,
+            'dV' => $falta ? null : $sv - $tp,
+            'obs' => $falta ? 'Sem item na NF'
+                : ($difQ && $difV ? 'Quantidade e valor divergentes'
+                : ($difQ ? 'Quantidade divergente' : 'Valor divergente'))];
+    }
+    foreach ($itens as $nf) {
+        if (isset($usados[$nf['pedIx']])) { continue; }
+        $divs[] = ['item' => '—', 'cod' => $nf['cprod'],
+            'desc' => $nf['xprod'], 'qPed' => null, 'qNf' => $nf['qtd'],
+            'dQ' => null, 'tPed' => null, 'tNf' => $nf['vprod'],
+            'dV' => null,
+            'obs' => 'Item da NF sem item ' . $nf['pedIx'] . ' no pedido'];
+    }
+    return ['itens' => $itens, 'divs' => $divs,
+            'ped_forn' => trim((string) ($d['cab']['Fornecedor'] ?? '')) ?: null,
+            'ped_total' => $pedTotal];
+}
+
+/** Grava (substitui) o importado do registro nas tabelas AR_Imp*. */
+function af_imp_gravar(int $id, array $imp): void
+{
+    $cab = $imp['cab'];
+    execute('DELETE FROM msoft.AR_Imp WHERE AR_Temp_Id = ?', [$id]);
+    $rows = query('INSERT INTO msoft.AR_Imp
+        (AR_Temp_Id, Tipo, NF_Chave, Doc_Numero, Doc_Serie, Doc_Data,
+         NatOp, Emit_Doc, Emit_Nome, Dest_Doc, UF, Municipio_Cod,
+         Valor_NF, Valor_IPI, Valor_Desc, Valor_Outras, Valor_ICMS,
+         Valor_ST, InfAdic, QtdItens, QtdParc, QtdDiv,
+         Ped_Fornecedor, Ped_Valor, Usuario)
+        OUTPUT INSERTED.AR_Imp_Id AS id
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?)',
+        [$id, $imp['tipo'], $cab['chave'], $cab['numero'], $cab['serie'],
+         $cab['data'], $cab['natop'], $cab['emit_doc'], $cab['emit_nome'],
+         $cab['dest_doc'], $cab['uf'], $cab['mun_cod'],
+         $cab['vNF'], $cab['vIPI'], $cab['vDesc'], $cab['vOutro'],
+         $cab['vICMS'], $cab['vST'], $cab['infAdic'],
+         count($imp['itens']), count($imp['parcs']), count($imp['divs']),
+         $cab['ped_forn'] ?? null, $cab['ped_total'] ?? null,
+         (string) ($_SESSION['usuario'] ?? '')]);
+    $impId = (int) ($rows[0]['id'] ?? 0);
+    foreach ($imp['itens'] as $it) {
+        execute('INSERT INTO msoft.AR_Imp_Item
+            (AR_Imp_Id, Seq, Ped_Item, cProd, xProd, Unid, Qtd,
+             Vlr_Unit, Vlr_Prod, Vlr_Desc, Vlr_IPI)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$impId, $it['seq'], $it['pedIx'], $it['cprod'], $it['xprod'],
+             $it['unid'], $it['qtd'], $it['vun'], $it['vprod'],
+             $it['vdesc'], $it['vipi']]);
+    }
+    foreach ($imp['parcs'] as $p) {
+        execute('INSERT INTO msoft.AR_Imp_Parc
+            (AR_Imp_Id, Seq, nDup, dVenc, vDup) VALUES (?, ?, ?, ?, ?)',
+            [$impId, $p['seq'], $p['nDup'], $p['dVenc'], $p['vDup']]);
+    }
+    foreach ($imp['divs'] as $dv) {
+        execute('INSERT INTO msoft.AR_Imp_Div
+            (AR_Imp_Id, Ped_Item, Codigo, Descricao, Qtd_Ped, Qtd_NF,
+             Dif_Qtd, Tot_Ped, Tot_NF, Dif_Val, Obs)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$impId, $dv['item'], $dv['cod'], $dv['desc'], $dv['qPed'],
+             $dv['qNf'], $dv['dQ'], $dv['tPed'], $dv['tNf'], $dv['dV'],
+             $dv['obs']]);
+    }
+}
+
+/** Dados importados de um registro da fila (AR_Imp + filhas) prontos
+ *  para preencher a tela de inclusao — sem re-parsear o XML. */
+function af_imp_get(int $tempId): ?array
+{
+    $imp = query('SELECT AR_Imp_Id, Tipo, NF_Chave, Doc_Numero, Doc_Serie,
+            CONVERT(varchar(19), Doc_Data, 120) Doc_Data, NatOp, Emit_Doc,
+            Emit_Nome, Dest_Doc, UF, Municipio_Cod, Valor_NF, Valor_IPI,
+            Valor_Desc, Valor_Outras, Valor_ICMS, Valor_ST, InfAdic,
+            QtdItens, QtdParc, QtdDiv, Ped_Fornecedor, Ped_Valor
+        FROM msoft.AR_Imp WHERE AR_Temp_Id = ?', [$tempId]);
+    if (!$imp) { return null; }
+    $imp = $imp[0];
+    $imp['itens'] = query('SELECT Seq, Ped_Item, cProd, xProd, Unid, Qtd,
+            Vlr_Unit, Vlr_Prod, Vlr_Desc, Vlr_IPI
+        FROM msoft.AR_Imp_Item WHERE AR_Imp_Id = ? ORDER BY Ped_Item, Seq',
+        [$imp['AR_Imp_Id']]);
+    $imp['parcs'] = query('SELECT Seq, nDup,
+            CONVERT(varchar(10), dVenc, 23) dVenc, vDup
+        FROM msoft.AR_Imp_Parc WHERE AR_Imp_Id = ? ORDER BY Seq',
+        [$imp['AR_Imp_Id']]);
+    $imp['divs'] = query('SELECT Ped_Item, Codigo, Descricao, Qtd_Ped,
+            Qtd_NF, Dif_Qtd, Tot_Ped, Tot_NF, Dif_Val, Obs
+        FROM msoft.AR_Imp_Div WHERE AR_Imp_Id = ?', [$imp['AR_Imp_Id']]);
+    return $imp;
+}
+
+/** Junta as fotos em UM pdf temporario (paginas pesquisaveis — o
+ *  tesseract embute a camada de texto do OCR). '' se nenhuma serviu. */
+function af_fotos_pdf(array $imgs): string
+{
+    $pags = [];
+    foreach ($imgs as $i => $img) {
+        $prep = ar_prepara_imagem($img);
+        if ($prep === $img) {
+            // formato que o gd nao le (ex.: HEIC do iPhone) — converte antes
+            $conv = $img . '.jpg';
+            shell_exec('heif-convert ' . escapeshellarg($img)
+                . ' ' . escapeshellarg($conv) . ' 2>/dev/null');
+            if (is_file($conv)) {
+                $prep = ar_prepara_imagem($conv);
+                @unlink($conv);
+            }
+        }
+        if ($prep === $img) { continue; }
+        $out = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfpg_' . $i;
+        shell_exec('tesseract ' . escapeshellarg($prep) . ' '
+            . escapeshellarg($out) . ' -l por pdf 2>/dev/null');
+        if (is_file($out . '.pdf')) { $pags[] = $out . '.pdf'; }
+        if ($prep !== $img) { @unlink($prep); }
+    }
+    if (!$pags) { return ''; }
+    $pdf = tempnam(sys_get_temp_dir(), 'nfpdf_');
+    if (count($pags) === 1) {
+        copy($pags[0], $pdf);
+    } else {
+        shell_exec('pdfunite '
+            . implode(' ', array_map('escapeshellarg', $pags))
+            . ' ' . escapeshellarg($pdf));
+    }
+    foreach ($pags as $p) { @unlink($p); }
+    return $pdf;
+}

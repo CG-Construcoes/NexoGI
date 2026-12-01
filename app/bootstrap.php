@@ -130,3 +130,7 @@ require ROOT . '/app/ultimas_compras.php';
 require ROOT . '/app/solicitacao.php';
 require ROOT . '/app/coleta.php';
 require ROOT . '/app/registro_ar.php';
+require ROOT . '/app/insumo_alias.php';
+require ROOT . '/app/ar_foto.php';
+require ROOT . '/app/nfe_sefaz.php';
+require ROOT . '/app/consultas.php';

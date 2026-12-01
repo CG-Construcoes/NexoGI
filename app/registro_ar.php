@@ -1,15 +1,50 @@
 <?php
 declare(strict_types=1);
 
+/** BETA (2026-11-25): Registro de AR restrito ao ADMIN_EMAIL; demais usuarios
+ *  recebem a tela vermelha de aviso. Chamar no inicio de TODAS as rotas do AR. */
+function rar_beta_gate(): void
+{
+    $adm = strtolower(trim((string) env('ADMIN_EMAIL')));
+    if ($adm !== '' && strtolower((string) ($_SESSION['usuario'] ?? '')) === $adm) {
+        return;
+    }
+    http_response_code(403);
+    echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>Registro de AR — Em testes</title><style>'
+        . 'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+        . 'background:#b91c1c;font-family:Segoe UI,Arial,sans-serif;color:#fff}'
+        . '.box{background:#7f1d1d;border:6px solid #fecaca;border-radius:16px;'
+        . 'padding:48px 56px;max-width:620px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)}'
+        . 'h1{margin:0 0 14px;font-size:34px;letter-spacing:1px}'
+        . '.selo{display:inline-block;background:#fecaca;color:#7f1d1d;font-weight:800;'
+        . 'font-size:15px;letter-spacing:2px;padding:6px 16px;border-radius:20px;margin-bottom:18px}'
+        . 'p{margin:10px 0;font-size:17px;line-height:1.5}'
+        . 'a{display:inline-block;margin-top:22px;background:#fff;color:#7f1d1d;'
+        . 'font-weight:700;padding:10px 26px;border-radius:8px;text-decoration:none}'
+        . 'a:hover{background:#fee2e2}</style></head><body><div class="box">'
+        . '<span class="selo">EM FASE DE TESTES</span>'
+        . '<h1>&#9888; REGISTRO DE AR</h1>'
+        . '<p><strong>Esta tela está em beta e não deve ser utilizada '
+        . 'fora deste ambiente.</strong></p>'
+        . '<p>Os dados exibidos podem estar incompletos ou divergentes '
+        . 'do sistema oficial. O acesso está restrito ao desenvolvedor '
+        . 'nesta etapa.</p>'
+        . '<a href="' . e(url('menu')) . '">Voltar ao Menu</a>'
+        . '</div></body></html>';
+    exit;
+}
+
 function rar_banco(string $base): string
 {
-    if (!modo_teste()) {
-        throw new RuntimeException('Registro de AR disponível somente nas bases de treino nesta etapa.');
-    }
     if (!in_array($base, ['CONV', 'MGA'], true)) {
         throw new InvalidArgumentException('Selecione a base de origem do registro.');
     }
-    return env($base === 'MGA' ? 'DB_ERP_MGA' : 'DB_ERP_CONV');
+    // Enquanto o AR esta em desenvolvimento/beta, SEMPRE usa as bases de
+    // treino — independente do ambiente (mesmo quando o sistema aponta
+    // para producao nas demais telas). Trocar para env() ao liberar.
+    return $base === 'MGA' ? 'dbTREINO_MGA' : 'dbTREINO_CV';
 }
 
 function rar_reunir(string $base, callable $buscar, bool $porData = false): array
@@ -52,6 +87,39 @@ function rar_opcoes_base(string $base, string $tipo, string $termo): array
             ORDER BY Cre_RazSoc, Cre_Cod', $par, $db);
     }
     throw new InvalidArgumentException('Consulta inválida.');
+}
+
+/** Resolve a descricao (nome) dos codigos digitados nos filtros, para
+ *  exibir ao lado do campo mesmo sem um AR carregado. */
+function rar_descrever_filtros(string $base, array $f): array
+{
+    $desc = ['centro' => '', 'fornecedor' => ''];
+    foreach ($base === 'TODAS' ? ['CONV', 'MGA'] : [$base] as $origem) {
+        try {
+            $db = rar_banco($origem);
+        } catch (Throwable) {
+            continue;
+        }
+        if ($desc['centro'] === '' && trim((string) $f['centro']) !== '') {
+            $r = query('SELECT TOP 1 CONVERT(varchar(200), Centro_Nome) nome
+                FROM dbo.Centro_de_Custo
+                WHERE Empresa_Cod + Filial_Cod + Centro_Cod = ?',
+                [trim($f['centro'])], $db)[0] ?? null;
+            if ($r) { $desc['centro'] = $r['nome']; }
+        }
+        if ($desc['fornecedor'] === '' && trim((string) $f['fornecedor']) !== '') {
+            $r = query('SELECT TOP 1 CONVERT(varchar(200), Cre_RazSoc) nome,
+                Cre_CGCCPF doc FROM dbo.Credor
+                WHERE Cre_Cod = ? OR Cre_RazSoc = ?',
+                [trim($f['fornecedor']), trim($f['fornecedor'])], $db)[0] ?? null;
+            if ($r) {
+                $desc['fornecedor'] = trim($r['nome'])
+                    . (trim((string) $r['doc']) !== '' ? ' — ' . trim((string) $r['doc']) : '');
+            }
+        }
+        if ($desc['centro'] !== '' && $desc['fornecedor'] !== '') { break; }
+    }
+    return $desc;
 }
 
 function rar_buscar(string $base, array $f): array
@@ -137,4 +205,96 @@ function rar_consultar(string $base, int $id): ?array
         LEFT JOIN dbo.Especie_de_Titulos_Apagar e ON e.EspTit_Cod = t.EspTit_Cod
         WHERE d.AR_Numero = ? ORDER BY t.Ent_Numero, t.TitaPag_ParNumero, t.TitaPag_SParNumero', [$id], $db);
     return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens, 'parcelas' => $parcelas];
+}
+
+/** Extrai a chave de acesso da NF-e (44 digitos) de um texto de DANFE.
+ *  Aceita 44 digitos continuos ou grupos com separadores variados
+ *  (tolerante a OCR). Valida modelo (55/65) e digito verificador. */
+function ar_extrair_chave(string $txt): ?string
+{
+    $cands = [];
+    if (preg_match_all('/\d{44}/', $txt, $m)) {
+        $cands = $m[0];
+    }
+    if (preg_match_all('/\d[\d\s.\-]{42,70}\d/', $txt, $m)) {
+        foreach ($m[0] as $seg) {
+            $d = preg_replace('/\D/', '', $seg);
+            if (strlen($d) === 44) { $cands[] = $d; }
+        }
+    }
+    foreach (array_unique($cands) as $d) {
+        if (in_array(substr($d, 20, 2), ['55', '65'], true)
+            && ar_chave_dv_ok($d)) {
+            return $d;
+        }
+    }
+    return null;
+}
+
+/** Digito verificador (mod 11) da chave de acesso de 44 digitos. */
+function ar_chave_dv_ok(string $k): bool
+{
+    if (strlen($k) !== 44 || !ctype_digit($k)) { return false; }
+    $soma = 0; $peso = 2;
+    for ($i = 42; $i >= 0; $i--) {
+        $soma += (int) $k[$i] * $peso;
+        $peso = $peso === 9 ? 2 : $peso + 1;
+    }
+    $dv = 11 - ($soma % 11);
+    if ($dv >= 10) { $dv = 0; }
+    return $dv === (int) $k[43];
+}
+
+/** Normaliza foto para o OCR: corrige rotacao EXIF e limita a largura.
+ *  Devolve um arquivo temporario novo (ou o original se o gd nao leu). */
+function ar_prepara_imagem(string $src): string
+{
+    $img = @imagecreatefromstring((string) @file_get_contents($src));
+    if (!$img) { return $src; }
+    if (function_exists('exif_read_data')) {
+        $ex = @exif_read_data($src);
+        $ang = [3 => 180, 6 => -90, 8 => 90][$ex['Orientation'] ?? 0] ?? 0;
+        if ($ang) { $img = imagerotate($img, $ang, 0); }
+    }
+    if (imagesx($img) > 2400) {
+        $img = imagescale($img, 2400);
+    }
+    $dst = tempnam(sys_get_temp_dir(), 'nfimg_') . '.png';
+    imagepng($img, $dst);
+    imagedestroy($img);
+    return $dst;
+}
+
+/** OCR de imagem com tesseract; duas segmentacoes para cobrir a linha
+ *  da chave impressa em bloco ou dispersa. */
+function ar_texto_imagem(string $img): string
+{
+    $prep = ar_prepara_imagem($img);
+    $alvo = escapeshellarg($prep);
+    $txt = (string) shell_exec("tesseract $alvo stdout -l por 2>/dev/null");
+    if (ar_extrair_chave($txt) === null) {
+        $txt .= "\n" . (string) shell_exec(
+            "tesseract $alvo stdout -l por --psm 11 2>/dev/null");
+    }
+    if ($prep !== $img) { @unlink($prep); }
+    return $txt;
+}
+
+/** Texto de PDF: pdftotext direto; se vazio (PDF escaneado) rasteriza
+ *  com pdftoppm e faz OCR pagina a pagina. */
+function ar_texto_pdf(string $pdf): string
+{
+    $txt = (string) shell_exec(
+        'pdftotext -layout ' . escapeshellarg($pdf) . ' - 2>/dev/null');
+    if (trim($txt) !== '') { return $txt; }
+    $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfpdf_' . uniqid();
+    @mkdir($dir);
+    shell_exec('pdftoppm -r 200 -png ' . escapeshellarg($pdf) . ' '
+        . escapeshellarg($dir . DIRECTORY_SEPARATOR . 'p') . ' 2>/dev/null');
+    foreach (glob($dir . DIRECTORY_SEPARATOR . 'p-*.png') ?: [] as $pg) {
+        $txt .= "\n" . ar_texto_imagem($pg);
+        @unlink($pg);
+    }
+    @rmdir($dir);
+    return $txt;
 }

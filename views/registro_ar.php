@@ -13,12 +13,23 @@ $fmt = static fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
 .rar .rar-header input,.rar .rar-header select {height:26px;font-size:11.5px;font-weight:400;letter-spacing:normal;padding:3px 6px;background:var(--bg-input,#fff);color:var(--text-main,#172b45);border:1px solid var(--border-strong,#cbd5e1);border-radius:5px}
 .rar .rar-header input[readonly] {background:var(--bg-panel,#f3f6fa)}
 .rar .rar-header .rar-fields {gap:6px 10px}
-.rar .rar-header .rar-grow {min-width:170px!important}
+.rar .rar-header .rar-grow {min-width:340px!important}
 .rar .rar-header hr {margin:8px 0;border:0;border-top:1px solid var(--border-color,#dbe4ed)}
 .rar .rar-header .rar-lookup-field input {padding-right:28px}
+.rar .rar-header .rar-lookup-field input.rar-desc {width:auto;flex:1;min-width:0;margin-left:6px;padding-right:6px}
+.rar .rar-header .rar-lookup-field button {background:#397c80;color:#fff;border-radius:5px}
+.rar .rar-header .rar-lookup-field button:hover {background:#2b6166}
+.rar-end {margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
 .rar-executar {margin-left:auto;display:flex;gap:10px;align-items:center}
 .rar-executar button {min-width:95px;height:28px;border:1px solid #1d4ed8;border-radius:6px;background:linear-gradient(180deg,#2563eb,#1d4ed8);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
 .rar-executar a {font-size:11px}
+.rar-executar a.rar-btn-inc {display:inline-flex;align-items:center;min-width:75px;height:28px;justify-content:center;border:1px solid #397c80;border-radius:6px;background:linear-gradient(180deg,#43939a,#397c80);color:#fff;font-size:12px;font-weight:600;text-decoration:none;padding:0 14px;box-sizing:border-box}
+.rar-acoes {display:flex;gap:8px;align-items:end}
+.rar-acoes a.rar-btn-inc {display:inline-flex;align-items:center;min-width:75px;height:28px;justify-content:center;border:1px solid #397c80;border-radius:6px;background:linear-gradient(180deg,#43939a,#397c80);color:#fff;font-size:12px;font-weight:600;text-decoration:none;padding:0 14px;box-sizing:border-box}
+.rar-btn {min-width:75px;height:28px;border-radius:6px;color:#fff;font-size:12px;font-weight:600;cursor:pointer;padding:0 14px}
+.rar-btn-alt {border:1px solid #1d4ed8;background:linear-gradient(180deg,#2563eb,#1d4ed8)}
+.rar-btn-exc {border:1px solid #b91c1c;background:linear-gradient(180deg,#dc2626,#b91c1c)}
+.rar-acoes button:disabled {opacity:.45;cursor:not-allowed}
 .rar-fields {display:flex;gap:10px;flex-wrap:wrap;align-items:end}
 .rar label {display:flex;flex-direction:column;gap:3px;font-size:12px;min-width:0}
 .rar input,.rar select {padding:5px 7px;border:1px solid #cbd5e1;border-radius:4px;max-width:100%;box-sizing:border-box}
@@ -45,20 +56,30 @@ $fmt = static fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
 <div class="rar-header flw-filtro2">
 <form method="get" class="rar-fields">
 <label>Base<select name="base"><?php foreach (['CONV' => 'Conv', 'MGA' => 'MGA', 'TODAS' => 'Todas'] as $b => $rotulo): ?><option value="<?= e($b) ?>"<?= $base === $b ? ' selected' : '' ?>><?= e($rotulo) ?></option><?php endforeach; ?></select></label>
-<div><label for="rar-numero">Nº AR</label><div style="position:relative;display:inline-block"><input id="rar-numero" name="numero" value="<?= e($cab['AR_CentroNumero'] ?? $f['numero']) ?>" inputmode="numeric" size="8" placeholder="Nº AR" style="padding-right:28px"><button type="button" id="rar-abrir" title="Consultar Aviso de Recebimento" aria-label="Consultar Aviso de Recebimento" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;border:0;background:transparent;color:inherit;cursor:pointer"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button></div></div>
-<?php foreach (['centro' => 'Centro de Negócio', 'fornecedor' => 'Fornecedor'] as $campo => $rotulo): ?>
-<label class="rar-grow"><?= e($rotulo) ?><span class="rar-lookup-field"><input name="<?= e($campo) ?>" value="<?= e($cab ? ($campo === 'centro' ? $cab['Empresa_Cod'] . $cab['Filial_Cod'] . $cab['Centro_Cod'] : $cab['Cre_Cod']) : $f[$campo]) ?>" title="<?= e($cab ? ($campo === 'centro' ? $cab['Centro_Nome'] : $cab['Cre_RazSoc'] . ' — ' . $cab['Cre_CGCCPF']) : '') ?>" placeholder="<?= $campo === 'centro' ? 'Código completo: PSC010011' : 'Nome ou código' ?>" style="width:100%"><button type="button" data-rar-lookup="<?= e($campo) ?>" title="<?= e('Consultar ' . $rotulo) ?>" aria-label="<?= e('Consultar ' . $rotulo) ?>"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button></span></label>
+<div><label for="rar-numero">Nº AR</label><div style="position:relative;display:inline-block"><input id="rar-numero" name="numero" value="<?= e($cab['AR_CentroNumero'] ?? $f['numero']) ?>" inputmode="numeric" size="8" placeholder="Nº AR" style="padding-right:28px"><button type="button" id="rar-abrir" title="Consultar Aviso de Recebimento" aria-label="Consultar Aviso de Recebimento" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;border:0;border-radius:5px;background:#397c80;color:#fff;cursor:pointer"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button></div></div>
+<?php foreach (['centro' => 'Centro de Negócio', 'fornecedor' => 'Fornecedor'] as $campo => $rotulo):
+$cod = $cab ? ($campo === 'centro' ? $cab['Empresa_Cod'] . $cab['Filial_Cod'] . $cab['Centro_Cod'] : $cab['Cre_Cod']) : $f[$campo];
+$desc = $cab ? ($campo === 'centro' ? $cab['Centro_Nome'] : $cab['Cre_RazSoc'] . ' — ' . $cab['Cre_CGCCPF']) : ($descFiltro[$campo] ?? ''); ?>
+<label class="rar-grow"><?= e($rotulo) ?><span class="rar-lookup-field"><input name="<?= e($campo) ?>" value="<?= e($cod) ?>" title="<?= e($desc) ?>" placeholder="<?= $campo === 'centro' ? 'Código completo: PSC010011' : 'Nome ou código' ?>" style="width:120px;flex:none"><button type="button" data-rar-lookup="<?= e($campo) ?>" title="<?= e('Consultar ' . $rotulo) ?>" aria-label="<?= e('Consultar ' . $rotulo) ?>"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button><input class="rar-desc" readonly tabindex="-1" aria-label="<?= e('Descrição ' . $rotulo) ?>" value="<?= e($desc) ?>"></span></label>
 <?php endforeach; ?>
-<label>De<input type="date" name="ini" value="<?= e($f['ini']) ?>"></label><label>Até<input type="date" name="fim" value="<?= e($f['fim']) ?>"></label>
 <div class="rar-executar"><a href="<?= e(url('registro-ar')) ?>">Limpar</a><button type="submit">Executar</button></div>
-</form>
 <hr>
 <div class="rar-fields" style="margin-top:8px">
+<label>De<input type="date" name="ini" value="<?= e($f['ini']) ?>"></label>
+<label>Até<input type="date" name="fim" value="<?= e($f['fim']) ?>"></label>
+<div class="rar-end">
 <label>Data do AR<input readonly size="11" value="<?= e(isset($cab['AR_Data']) ? data_br((string) $cab['AR_Data']) : '') ?>"></label>
 <label>Obra Nº ID<input readonly size="9" value="<?= e($cab['Obra_Numero'] ?? '') ?>"></label>
 <label>CNO da Obra<input readonly value="<?= e($cab['Obra_CNO'] ?? '') ?>"></label>
 <label>CIB<input readonly value="<?= e($cab['Obra_CIB'] ?? '') ?>"></label>
+<div class="rar-acoes">
+<a class="rar-btn-inc" href="<?= e(url('registro-ar-incluir')) ?>">Incluir</a>
+<button type="button" class="rar-btn rar-btn-alt"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Alterar o AR carregado' : 'Carregue um AR para alterar' ?>">Alterar</button>
+<button type="button" class="rar-btn rar-btn-exc"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Excluir o AR carregado' : 'Carregue um AR para excluir' ?>">Excluir</button>
 </div>
+</div>
+</div>
+</form>
 </div>
 <p class="rar-note">Somente consulta — bases de treino. Selecione um documento para consultar seus itens e parcelas.</p>
 <?php if ($erro !== ''): ?><p class="alert-erro"><?= e($erro) ?></p><?php endif; ?>
@@ -122,7 +143,8 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 .rar-modal input {box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:4px;min-width:0}
 .rar-lookup-field {position:relative;display:flex}
 .rar-lookup-field input {padding-right:30px;width:190px}
-.rar-lookup-field button {position:absolute;right:3px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;border:0;background:transparent;color:inherit;cursor:pointer}
+.rar-lookup-field button {position:absolute;right:3px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;border:0;border-radius:5px;background:#397c80;color:#fff;cursor:pointer}
+.rar-lookup-field button:hover {background:#2b6166}
 .rar-modal-actions {display:flex;justify-content:flex-end;gap:8px}
 </style>
 <dialog id="rar-consulta" class="rar-modal" aria-labelledby="rar-consulta-titulo">
@@ -195,6 +217,8 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
                 function escolher() {
                     destinoOpcao.value = r.codigo.trim();
                     destinoOpcao.title = r.nome;
+                    var descCampo = destinoOpcao.parentElement.querySelector('.rar-desc');
+                    if (descCampo) descCampo.value = r.nome + (r.documento ? ' — ' + r.documento : '');
                     destinoOpcao.dispatchEvent(new Event('change', {bubbles: true}));
                     opcoes.close();
                 }

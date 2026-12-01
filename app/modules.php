@@ -62,6 +62,10 @@ const MODULES = [
         ['nome' => 'Relatorios', 'itens' => [
         ]],
     ]],
+    ['nome' => 'Scanner',       'icone' => '📷', 'itens' => [
+        ['slug' => 'ar-digital', 'nome' => 'Registrar N.F.', 'pronto' => true],
+        ['slug' => 'ar-fila',    'nome' => 'Pedidos Importados', 'pronto' => true],
+    ]],
     ['nome' => 'Indicadores',   'icone' => '📊', 'itens' => [
         ['slug' => 'indicadores-comercial',     'nome' => 'Comercial',     'pronto' => false],
         ['slug' => 'indicadores-contabilidade', 'nome' => 'Contabilidade', 'pronto' => false],

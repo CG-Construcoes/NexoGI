@@ -61,6 +61,12 @@ function pedidos_query(array $filtros, string $banco): array
     } elseif (($filtros['situacao'] ?? '') === 'naut') {
         $where[] = 'p.Instrucao_Data IS NULL';
     }
+    // pendentes_ar = autorizados ainda sem item recebido (Documento_de_Entrada_Item)
+    if (!empty($filtros['pendentes_ar'])) {
+        $where[] = 'p.Instrucao_Data IS NOT NULL';
+        $where[] = 'NOT EXISTS (SELECT 1 FROM dbo.Documento_de_Entrada_Item dei
+            WHERE dei.Pedido_Numero = p.Pedido_Numero)';
+    }
     $whereSql = $where ? implode(' AND ', $where) : '1=1';
 
     $sql = "
@@ -168,9 +174,21 @@ function dados_tela_pedidos(array $filtros): array
 }
 
 /** Detalhe completo do pedido (ficha estilo Informakon) para a janela /pedidos/detalhe. */
-function pedido_detalhe(string $base, string $pedidoNum): ?array
+function pedido_detalhe(string $base, string $pedidoNum, ?string $banco = null,
+    ?string $centroCodC = null): ?array
 {
-    $banco = banco_da_base($base);
+    $banco = $banco ?? banco_da_base($base);
+
+    // com centro informado, $pedidoNum e o numero por centro (Pedido_CentroNumero),
+    // que e o "No Pedido" exibido nas telas; sem centro, usa o numero global
+    $wPed = "p.Pedido_Numero = ?";
+    $parPed = [$pedidoNum];
+    if ($centroCodC !== null && $centroCodC !== '') {
+        $wPed = "p.Pedido_CentroNumero = ?
+            AND RTRIM(p.Empresa_Cod) + RTRIM(p.Filial_Cod)
+            + RTRIM(p.Centro_Cod) = ?";
+        $parPed = [$pedidoNum, $centroCodC];
+    }
 
     $cab = query("
     SELECT
@@ -200,8 +218,8 @@ function pedido_detalhe(string $base, string $pedidoNum): ?array
     LEFT JOIN dbo.Municipios mfi ON mfi.Municipio_Cod = f.Municipio_Cod
     LEFT JOIN dbo.Cadastro_de_Obras ob ON ob.Obra_Numero = p.Obra_Numero
     LEFT JOIN dbo.Municipios mp ON mp.Municipio_Cod = p.MunicipioPrestacao
-    WHERE p.Pedido_Numero = ?
-    ", [$pedidoNum], $banco);
+    WHERE $wPed
+    ", $parPed, $banco);
     if (!$cab) {
         return null;
     }
@@ -232,7 +250,7 @@ function pedido_detalhe(string $base, string $pedidoNum): ?array
     LEFT JOIN dbo.Insumo i ON i.Insumo_Cod = sci.Insumo_Cod
     WHERE pi.Pedido_Numero = ?
     ORDER BY pi.PedItem_Numero
-    ", [$pedidoNum], $banco);
+    ", [$cab['Pedido_Numero']], $banco);
 
     // Especificacao exibida segue a regra do Informakon (subinsumo + complemento).
     foreach ($itens as &$it) {
