@@ -3,6 +3,9 @@
 .arf {max-width:520px;margin:0 auto;padding:14px;
     font-family:Inter,"Segoe UI",Arial,sans-serif;color:#172b45}
 .arf h1 {font-size:19px;margin:4px 0 6px;color:#1e3a5f}
+.arf .voltar {display:inline-block;font-size:14px;font-weight:700;
+    color:#1d4ed8;text-decoration:none;padding:6px 0}
+.arf .voltar:active {color:#1e40af}
 .arf .sub {font-size:12px;color:#5d7185;margin:0 0 8px}
 .arf label {display:block;font-size:12px;font-weight:700;margin:14px 0 4px;
     color:#33475c;text-transform:uppercase;letter-spacing:.3px}
@@ -33,6 +36,14 @@
 .arf .arqs div {margin-top:3px}
 .arf .ex {width:100%;height:auto;border-radius:8px;margin-top:2px}
 .arf .guia {font-size:12px;color:#5d7185;margin:4px 0 8px}
+.arf .scanline {animation:arscan 2.4s ease-in-out infinite;
+    filter:drop-shadow(0 0 3px rgba(220,38,38,.8))}
+@keyframes arscan {0%,100% {transform:translateY(0)}
+    50% {transform:translateY(64px)}}
+.arf .sembol {display:flex;align-items:center;gap:8px;margin-top:10px;
+    font-size:14px;font-weight:600;color:#33475c;
+    text-transform:none;letter-spacing:0}
+.arf .sembol input {width:20px;height:20px;margin:0}
 .arf #arf-chavebtn {width:100%;height:52px;font-size:15px;font-weight:700;
     border-radius:8px;border:1px solid #1d4ed8;color:#fff;cursor:pointer;
     background:linear-gradient(180deg,#2563eb,#1d4ed8)}
@@ -67,6 +78,7 @@
 </style>
 
 <div class="arf">
+<a href="<?= url('menu') ?>" class="voltar">&#8592; Voltar</a>
 <h1>&#128247; Registrar N.F. — Recebimento</h1>
 <p class="sub">Fotografe a nota (1 ou mais páginas) ou anexe o PDF.
 Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
@@ -97,6 +109,14 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         lengthAdjust="spacingAndGlyphs">3525 0825 1356 7890 1234 5500 1000 1234 5678 9012 3456</text>
     <rect x="14" y="12" width="272" height="70" rx="4" fill="none"
         stroke="#dc2626" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <g stroke="#dc2626" stroke-width="3" fill="none">
+        <path d="M14 26v-9a5 5 0 0 1 5-5h9"/>
+        <path d="M272 12h9a5 5 0 0 1 5 5v9"/>
+        <path d="M286 68v9a5 5 0 0 1-5 5h-9"/>
+        <path d="M28 82h-9a5 5 0 0 1-5-5v-9"/>
+    </g>
+    <line class="scanline" x1="20" y1="16" x2="280" y2="16"
+        stroke="#dc2626" stroke-width="2" opacity="0.9"/>
 </svg>
 <p class="guia">Fotografe bem de perto, só a área da chave
 (código de barras e os 44 números).</p>
@@ -117,6 +137,17 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
 
 <div class="thumbs" id="arf-thumbs"></div>
 <div class="arqs" id="arf-arqs"></div>
+
+<label>3 — Boletos</label>
+<div class="btns">
+    <button type="button" id="arf-bolbtn">&#128247; Fotos dos Boletos</button>
+    <button type="button" id="arf-bolpdfbtn">&#128196; PDF</button>
+</div>
+<input type="file" id="arf-boletos" accept="image/*" multiple hidden>
+<input type="file" id="arf-bolpdf" accept=".pdf,application/pdf" hidden>
+<label class="sembol"><input type="checkbox" id="arf-sembol">
+    Esta nota não tem boletos</label>
+<div class="thumbs" id="arf-thumbsbol"></div>
 
 <button type="button" class="pri" id="arf-salvar"
     style="width:100%;margin-top:20px">&#10004; Concluir e Salvar</button>
@@ -151,11 +182,15 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         chaveThumb = document.getElementById('arf-chavethumb'),
         chaveMsg = document.getElementById('arf-chavemsg'),
         thumbs = document.getElementById('arf-thumbs'),
+        thumbsBol = document.getElementById('arf-thumbsbol'),
+        inBol = document.getElementById('arf-boletos'),
+        inBolPdf = document.getElementById('arf-bolpdf'),
+        semBol = document.getElementById('arf-sembol'),
         arqs = document.getElementById('arf-arqs'),
         msg = document.getElementById('arf-msg'),
         conf = document.getElementById('arf-conf'),
         btnSalvar = document.getElementById('arf-salvar'),
-        fotos = [], pdfFile = null,
+        fotos = [], pdfFile = null, boletos = [], bolPdf = null,
         chaveFile = null, chaveOk = '',
         centros = [], centroCod = '', centroNome = '',
         voltar = false;
@@ -268,9 +303,9 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         setTimeout(function () { lista.hidden = true; }, 150);
     });
 
-    function renderThumbs() {
-        thumbs.replaceChildren();
-        fotos.forEach(function (f, i) {
+    function renderThumbs(box, arr) {
+        box.replaceChildren();
+        arr.forEach(function (f, i) {
             var d = document.createElement('div');
             d.className = 'th';
             var img = document.createElement('img');
@@ -279,17 +314,21 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
             var x = document.createElement('button');
             x.type = 'button'; x.className = 'x'; x.textContent = '✕';
             x.addEventListener('click', function () {
-                fotos.splice(i, 1); renderThumbs(); renderArqs();
+                arr.splice(i, 1); renderThumbs(box, arr); renderArqs();
             });
             d.append(x);
-            thumbs.append(d);
+            box.append(d);
         });
     }
     function renderArqs() {
         arqs.replaceChildren();
         fotos.length && add('📷 ' + fotos.length +
-            (fotos.length === 1 ? ' foto' : ' fotos'));
+            (fotos.length === 1 ? ' foto da NF' : ' fotos da NF'));
         pdfFile && add('📄 ' + pdfFile.name);
+        boletos.length && add('🧾 ' + boletos.length +
+            (boletos.length === 1 ? ' boleto' : ' boletos'));
+        bolPdf && add('🧾📄 ' + bolPdf.name);
+        semBol.checked && add('🧾 sem boletos');
         function add(t) {
             var d = document.createElement('div');
             d.textContent = t; arqs.append(d);
@@ -299,6 +338,23 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         function () { inFotos.click(); });
     document.getElementById('arf-pdfbtn').addEventListener('click',
         function () { inPdf.click(); });
+    document.getElementById('arf-bolbtn').addEventListener('click',
+        function () { inBol.click(); });
+    document.getElementById('arf-bolpdfbtn').addEventListener('click',
+        function () { inBolPdf.click(); });
+    inBolPdf.addEventListener('change', function () {
+        bolPdf = inBolPdf.files[0] || null; inBolPdf.value = '';
+        renderArqs();
+    });
+    semBol.addEventListener('change', function () {
+        document.getElementById('arf-bolbtn').disabled = semBol.checked;
+        document.getElementById('arf-bolpdfbtn').disabled = semBol.checked;
+        if (semBol.checked) {
+            boletos = []; bolPdf = null;
+            renderThumbs(thumbsBol, boletos);
+        }
+        renderArqs();
+    });
     // comprime a foto no aparelho (1600px JPEG) — upload bem mais rapido
     function comprimir(f) {
         return new Promise(function (res) {
@@ -330,23 +386,37 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
                 lista.forEach(function (f) { fotos.push(f); });
                 inFotos.value = '';
                 msg.textContent = '';
-                renderThumbs(); renderArqs();
+                renderThumbs(thumbs, fotos); renderArqs();
             });
     });
     inPdf.addEventListener('change', function () {
         pdfFile = inPdf.files[0] || null; inPdf.value = ''; renderArqs();
     });
+    inBol.addEventListener('change', function () {
+        msg.className = ''; msg.textContent = 'Preparando boletos…';
+        Promise.all(Array.prototype.map.call(inBol.files, comprimir))
+            .then(function (lista) {
+                lista.forEach(function (f) { boletos.push(f); });
+                inBol.value = '';
+                msg.textContent = '';
+                renderThumbs(thumbsBol, boletos); renderArqs();
+            });
+    });
 
     // pos-salvamento: "Deseja anexar outros Pedidos/Notas Fiscais?"
     document.getElementById('arf-sim').addEventListener('click', function () {
         conf.hidden = true;
-        fotos = []; pdfFile = null;
+        fotos = []; pdfFile = null; boletos = []; bolPdf = null;
         chaveFile = null; chaveOk = '';
         chaveBox.hidden = true;
+        semBol.checked = false;
+        document.getElementById('arf-bolbtn').disabled = false;
+        document.getElementById('arf-bolpdfbtn').disabled = false;
         centroCod = ''; centroNome = '';
         centroInp.value = ''; pedInp.value = '';
         msg.className = ''; msg.textContent = '';
-        renderThumbs(); renderArqs();
+        renderThumbs(thumbs, fotos); renderThumbs(thumbsBol, boletos);
+        renderArqs();
         centroInp.focus();
     });
     document.getElementById('arf-nao').addEventListener('click', function () {
@@ -368,6 +438,11 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
             msg.textContent = 'Informe o número do pedido.'; return; }
         if (!fotos.length && !pdfFile) { msg.className = 'erro';
             msg.textContent = 'Anexe ao menos uma foto ou PDF da nota.'; return; }
+        enviar(false);
+    });
+
+    function enviar(forcar) {
+        var ped = parseInt(pedInp.value, 10) || 0;
         var fd = new FormData();
         fd.append('base', baseSel.value);
         fd.append('centro', centroCod);
@@ -375,8 +450,12 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         fd.append('pedido', String(ped));
         fotos.forEach(function (f) { fd.append('fotos[]', f, f.name || 'foto.jpg'); });
         if (pdfFile) { fd.append('pdf', pdfFile); }
+        boletos.forEach(function (f) { fd.append('boletos[]', f, f.name || 'boleto.jpg'); });
+        if (bolPdf) { fd.append('bolpdf', bolPdf); }
+        fd.append('sembol', semBol.checked ? '1' : '0');
         if (chaveFile) { fd.append('chaveFoto', chaveFile, 'chave.jpg'); }
         if (chaveOk) { fd.append('chave', chaveOk); }
+        if (forcar) { fd.append('forcar', '1'); }
         // XHR (nao fetch): expoe o progresso real do upload
         var prog = document.getElementById('arf-prog'),
             pfill = document.getElementById('arf-pfill'),
@@ -409,6 +488,9 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
                     '\nCarregue na inclusão do Registro de AR.' +
                     (j.chave ? '\nChave: ' + j.chave : '');
                 conf.hidden = false;
+            } else if (j && j.confirma) {
+                // NF repetida ou pedido com outra nota: confirmou -> reenvia
+                if (confirm(j.aviso)) { enviar(true); }
             } else {
                 msg.className = 'erro';
                 msg.textContent = (j && j.erro)
@@ -422,6 +504,6 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
             msg.textContent = 'Falha de rede no envio.';
         };
         xhr.send(fd);
-    });
+    }
 })();
 </script>

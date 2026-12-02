@@ -161,13 +161,13 @@
                             title="Incluir novos centros de custos ou Valores Avulsos">+</button>
                     <?php endif; ?>
                 </td>
-                <td class="col-valor"><?= $g['SaldoGrupo'] !== null
+                <td class="col-valor fcs-c-saldo"><?= $g['SaldoGrupo'] !== null
                     ? number_format((float) $g['SaldoGrupo'], 2, ',', '.') : '&mdash;' ?></td>
                 <?php foreach (['SaldoMes1', 'SaldoMes2', 'SaldoMes3'] as $colMes): ?>
-                <td class="col-valor"><?= $g[$colMes] !== null
+                <td class="col-valor fcs-c-mes"><?= $g[$colMes] !== null
                     ? number_format((float) $g[$colMes], 2, ',', '.') : '&mdash;' ?></td>
                 <?php endforeach; ?>
-                <td><?= $g['UltimaAtualizacao']
+                <td class="fcs-c-atual"><?= $g['UltimaAtualizacao']
                     ? e(data_br((string) $g['UltimaAtualizacao'], true)) : '&mdash;' ?></td>
             </tr>
             <tr class="fcs-av-row" data-grupo="<?= $gid ?>" hidden>
@@ -307,6 +307,11 @@
 </div>
 <script>
 (function () {
+    // a tela voltou do cache do navegador (botao voltar): recarrega p/
+    // mostrar os saldos recalculados em vez do DOM antigo
+    window.addEventListener('pageshow', function (e) {
+        if (e.persisted) { location.reload(); }
+    });
     var modal = document.getElementById('fcs-avulso-modal'),
         titulo = document.getElementById('fcs-avm-titulo'),
         input = document.getElementById('fcs-avm-centro'),
@@ -355,7 +360,8 @@
                 if (fim) { fim(j); }
             })
             .catch(function (e) {
-                aviso('falha de rede' + (e && e.message ? ' (' + e.message + ')' : ''));
+                aviso('falha de rede' + (e && e.message ? ' (' + e.message + ')' : '')
+                    + ' — você pode ter sido desconectado; recarregue a página.');
                 if (fim) { fim(null); }
             });
     }
@@ -594,7 +600,8 @@
                 .then(function (j) { fim(j.ok ? null : (j.erro || 'erro')); })
                 .catch(function (e) {
                     if (++tentativa < 2) { enviar(); return; }
-                    fim('falha de rede' + (e && e.message ? ' (' + e.message + ')' : ''));
+                    fim('falha de rede' + (e && e.message ? ' (' + e.message + ')' : '')
+                        + ' — você pode ter sido desconectado; recarregue a página.');
                 });
         }
         enviar();
@@ -862,7 +869,8 @@
                 .catch(function (e) {
                     sv.disabled = false;
                     alert('Valor avulso: falha de rede'
-                        + (e && e.message ? ' (' + e.message + ')' : ''));
+                        + (e && e.message ? ' (' + e.message + ')' : '')
+                        + ' — você pode ter sido desconectado; recarregue a página.');
                 });
         });
     });
@@ -980,12 +988,33 @@
                     return r.json();
                 })
                 .then(function (j) {
-                    if (j.ok) { concluidos.push(nome); concluidosIds.push(cb.value); }
-                    else { falhas.push(nome + ': ' + (j.erro || 'erro')); }
+                    if (j.ok) {
+                        concluidos.push(nome); concluidosIds.push(cb.value);
+                        // reflete o saldo recalculado na linha na hora —
+                        // o DOM atualizado e o que volta do cache ao
+                        // retornar do resumo
+                        var tr = cb.closest('tr'), cs, ca;
+                        if (tr) {
+                            cs = tr.querySelector('.fcs-c-saldo');
+                            if (cs) {
+                                cs.textContent = j.saldo !== null
+                                    && j.saldo !== undefined
+                                    ? j.saldo.toLocaleString('pt-BR',
+                                        {minimumFractionDigits: 2,
+                                         maximumFractionDigits: 2})
+                                    : '—';
+                            }
+                            ca = tr.querySelector('.fcs-c-atual');
+                            if (ca && j.atual) { ca.textContent = j.atual; }
+                        }
+                    } else {
+                        falhas.push(nome + ': ' + (j.erro || 'erro'));
+                    }
                 })
                 .catch(function (e) {
                     falhas.push(nome + ': falha de rede'
-                        + (e && e.message ? ' (' + e.message + ')' : ''));
+                        + (e && e.message ? ' (' + e.message + ')' : '')
+                        + ' — você pode ter sido desconectado; recarregue a página.');
                 })
                 .finally(function () {
                     i++;
