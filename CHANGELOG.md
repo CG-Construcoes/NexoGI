@@ -6,6 +6,29 @@ anterior antes de abrir o próximo.
 
 ---
 
+## PR #31 — 2026-12-02 (desempenho da importação + Acompanhamento sempre atualizado)
+
+**Importação de NF (desempenho)**
+- PDF das páginas montado **sem OCR**: `af_fotos_pdf` embute os JPEGs via
+  dompdf (~0,5s no total vs ~2–5s de tesseract por página). OCR ficou só
+  no close-up da chave (`chave.jpg`) e como último recurso em PDF
+  escaneado sem chave
+- SEFAZ: parada antecipada do loop dos 13 certificados em rejeições que
+  não dependem do cert (630/631/632 — prazo/lote) — falha em ~2s em vez
+  de ~30–60s
+
+**Registrar N.F.**
+- Fase 3 (Boletos): botão 📄 PDF — boleto anexado entra no pacote
+  (`boleto.pdf`) e no PDF final da nota
+
+**Acompanhamento Financeiro** (`/fluxo-caixa`)
+- Linha atualizada na hora após o cálculo de cada grupo: o ajax devolve
+  o saldo gravado e as células Saldo/Última Atualização são preenchidas
+- `pageshow`+`persisted` → reload: ao voltar pelo botão do navegador
+  (bfcache) a tela recarrega e mostra os valores recalculados
+
+---
+
 ## PR #30 — 2026-12 (Registro de AR: captura, fila de importação e inclusão)
 
 **Registrar N.F.** (mobile/PWA, `/registrar-nf` — ex-"AR-Digital")

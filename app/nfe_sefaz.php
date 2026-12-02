@@ -130,6 +130,28 @@ function sefaz_manifesta(Tools $tools, string $chave): array
 /** Ponto de entrada: baixa o XML completo da NF pela chave de acesso.
  *  Testa cada empresa certificada ate achar a destinatária da nota.
  *  Retorna ['xml'=>?string,'emp'=>?string,'msg'=>string]. */
+/** Resume as mensagens por certificado: agrupa detalhes iguais e lista
+ *  os certs uma so vez — sem o agrupamento, 13 certs repetiam a mesma
+ *  rejeicao da SEFAZ e a msg ficava gigante na tela. */
+function sefaz_msgs_resumo(array $msgs): string
+{
+    $agr = [];
+    foreach ($msgs as $m) {
+        $p = strpos($m, ': ');
+        if ($p === false) {
+            $agr[$m][] = '';
+            continue;
+        }
+        $agr[substr($m, $p + 2)][] = substr($m, 0, $p);
+    }
+    $out = [];
+    foreach ($agr as $det => $emps) {
+        $emps = array_filter($emps);
+        $out[] = $det . ($emps ? ' [' . implode(', ', $emps) . ']' : '');
+    }
+    return implode(' | ', $out);
+}
+
 function sefaz_baixar_nfe(string $chave): array
 {
     $chave = preg_replace('/\D/', '', $chave);
@@ -163,10 +185,16 @@ function sefaz_baixar_nfe(string $chave): array
             }
         } catch (Throwable $t) {
             $msgs[] = "{$emp}: " . $t->getMessage();
+            // rejeicoes de prazo/estrutura do distDFe sao avaliadas pela
+            // SEFAZ antes do destinatario — repetir nos demais certs so
+            // gasta tempo (os 13 devolvem a mesma rejeicao)
+            if (preg_match('/SEFAZ (630|631|632)\b/', $t->getMessage())) {
+                break;
+            }
         }
     }
     return ['xml' => null, 'emp' => null,
-            'msg' => implode(' | ', $msgs)
+            'msg' => sefaz_msgs_resumo($msgs)
                 ?: 'Nota não localizada para os CNPJs certificados.'];
 }
 
@@ -273,7 +301,7 @@ function nfse_baixar(string $chave): array
         }
     }
     return ['xml' => null, 'emp' => null,
-            'msg' => implode(' | ', $msgs)
+            'msg' => sefaz_msgs_resumo($msgs)
                 ?: 'NFS-e não localizada para os CNPJs certificados.'];
 }
 

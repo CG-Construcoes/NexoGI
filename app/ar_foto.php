@@ -185,7 +185,8 @@ function af_blob_str(mixed $v): string
  *  caminho do zip. O envio fica leve: PDF pesquisavel + chave sao
  *  gerados sob demanda, no "Importar Dados" da fila (af_processar). */
 function af_fotos_zip(array $imgs, ?string $pdfAnexo,
-                      ?string $chaveFoto = null, array $bols = []): string
+                      ?string $chaveFoto = null, array $bols = [],
+                      ?string $bolPdf = null): string
 {
     $zip = tempnam(sys_get_temp_dir(), 'nfzip_');
     $z = new ZipArchive();
@@ -210,6 +211,9 @@ function af_fotos_zip(array $imgs, ?string $pdfAnexo,
     }
     if ($pdfAnexo !== null) {
         $z->addFile($pdfAnexo, 'anexo.pdf');
+    }
+    if ($bolPdf !== null) {
+        $z->addFile($bolPdf, 'boleto.pdf');
     }
     $z->close();
     return $zip;
@@ -290,6 +294,9 @@ function af_processar(int $id): ?string
         foreach (glob($dir . DIRECTORY_SEPARATOR . 'anexo*.pdf') ?: [] as $a) {
             $pags[] = $a;
         }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'boleto*.pdf') ?: [] as $a) {
+            $pags[] = $a;
+        }
         if ($pags) {
             $pdf = count($pags) === 1
                 ? (string) file_get_contents($pags[0])
@@ -297,6 +304,18 @@ function af_processar(int $id): ?string
             if ($pdf !== '') {
                 af_blob_salvar($id, 'NF_Pdf', $pdf);
                 $dados = $pdf;
+            }
+        }
+        // sem chave ainda: OCR so do close-up (chave.jpg) — barato,
+        // nao precisa OCR das paginas (o pdf agora e so imagem)
+        if ($chave === null) {
+            $cf = $dir . DIRECTORY_SEPARATOR . 'chave.jpg';
+            if (is_file($cf)) {
+                $chave = af_chave_da_foto($cf);
+                if ($chave !== null) {
+                    execute('UPDATE msoft.AR_Temp SET NF_Chave = ?
+                        WHERE AR_Temp_Id = ?', [$chave, $id]);
+                }
             }
         }
         foreach ($pags as $p) { @unlink($p); }
@@ -670,12 +689,14 @@ function af_imp_get(int $tempId): ?array
     return $imp;
 }
 
-/** Junta as fotos em UM pdf temporario (paginas pesquisaveis — o
- *  tesseract embute a camada de texto do OCR). '' se nenhuma serviu. */
+/** Junta as fotos em UM pdf temporario — SEM OCR: as imagens sao
+ *  embutidas como JPEG (instantaneo, vs ~2-5s de tesseract por pagina).
+ *  OCR so e feito no close-up da chave (af_chave_da_foto) quando ela
+ *  nao veio do leitor de barras do celular. '' se nenhuma serviu. */
 function af_fotos_pdf(array $imgs): string
 {
-    $pags = [];
-    foreach ($imgs as $i => $img) {
+    $pags = []; $lixo = [];
+    foreach ($imgs as $img) {
         $prep = ar_prepara_imagem($img);
         if ($prep === $img) {
             // formato que o gd nao le (ex.: HEIC do iPhone) — converte antes
@@ -688,21 +709,29 @@ function af_fotos_pdf(array $imgs): string
             }
         }
         if ($prep === $img) { continue; }
-        $out = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfpg_' . $i;
-        shell_exec('tesseract ' . escapeshellarg($prep) . ' '
-            . escapeshellarg($out) . ' -l por pdf 2>/dev/null');
-        if (is_file($out . '.pdf')) { $pags[] = $out . '.pdf'; }
+        // regrava como JPEG q85 — o prep sai do gd como PNG (pesado)
+        $im = @imagecreatefrompng($prep);
         if ($prep !== $img) { @unlink($prep); }
+        if (!$im) { continue; }
+        $jpg = tempnam(sys_get_temp_dir(), 'nfjpg_');
+        imagejpeg($im, $jpg, 85);
+        imagedestroy($im);
+        $lixo[] = $jpg;
+        $pags[] = '<div><img src="data:image/jpeg;base64,'
+            . base64_encode((string) file_get_contents($jpg))
+            . '" style="width:100%"></div>';
     }
     if (!$pags) { return ''; }
+    $d = new Dompdf\Dompdf();
+    $d->loadHtml('<!doctype html><html><head><meta charset="utf-8">'
+        . '<style>@page{margin:0}body{margin:0}img{display:block}</style>'
+        . '</head><body>'
+        . implode('<div style="page-break-after:always"></div>', $pags)
+        . '</body></html>');
+    $d->setPaper('A4', 'portrait');
+    $d->render();
     $pdf = tempnam(sys_get_temp_dir(), 'nfpdf_');
-    if (count($pags) === 1) {
-        copy($pags[0], $pdf);
-    } else {
-        shell_exec('pdfunite '
-            . implode(' ', array_map('escapeshellarg', $pags))
-            . ' ' . escapeshellarg($pdf));
-    }
-    foreach ($pags as $p) { @unlink($p); }
+    file_put_contents($pdf, $d->output());
+    foreach ($lixo as $f) { @unlink($f); }
     return $pdf;
 }

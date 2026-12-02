@@ -1261,7 +1261,19 @@ switch ($rota) {
                 }
                 fcs_salvar_avulsos($avMap);
                 $r = fcs_atualizar_saldos([$id], $ini, $fim, [$id => $avMap]);
-                echo json_encode(['ok' => $r['ok'] > 0, 'erro' => $r['erros'][0] ?? null]);
+                // devolve o saldo gravado p/ a linha ser atualizada na
+                // hora (sem reload — o DOM atualizado segue pro resumo
+                // e p/ o cache de volta do navegador)
+                $s = query('SELECT SaldoGrupo, UltimaAtualizacao
+                            FROM msoft.GruposSaldos WHERE FCGrupo_Id = ?',
+                           [$id])[0] ?? null;
+                echo json_encode([
+                    'ok' => $r['ok'] > 0, 'erro' => $r['erros'][0] ?? null,
+                    'saldo' => $s && $s['SaldoGrupo'] !== null
+                        ? (float) $s['SaldoGrupo'] : null,
+                    'atual' => $s && $s['UltimaAtualizacao']
+                        ? data_br((string) $s['UltimaAtualizacao'], true) : null,
+                ]);
                 exit;
             }
             $ids = array_filter(array_map('intval', (array) ($_POST['grupos'] ?? [])));
@@ -1845,6 +1857,9 @@ switch ($rota) {
                 }
             }
             $semBol = ($_POST['sembol'] ?? '0') === '1';
+            $bolPdf =
+                ($_FILES['bolpdf']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
+                    ? $_FILES['bolpdf']['tmp_name'] : null;
             $xml = '';
             if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
                 $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
@@ -1860,8 +1875,10 @@ switch ($rota) {
             $chaveFoto =
                 ($_FILES['chaveFoto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
                     ? $_FILES['chaveFoto']['tmp_name'] : null;
-            if ($imgs || $chaveFoto !== null || $bols) {
-                $zp = af_fotos_zip($imgs, $pdfAnexo, $chaveFoto, $bols);
+            if ($imgs || $chaveFoto !== null || $bols
+                || $bolPdf !== null) {
+                $zp = af_fotos_zip($imgs, $pdfAnexo, $chaveFoto, $bols,
+                    $bolPdf);
                 $blob = (string) file_get_contents($zp);
                 @unlink($zp);
             } elseif ($pdfAnexo !== null) {
@@ -1913,7 +1930,8 @@ switch ($rota) {
                 }
             }
             $campos = json_encode(
-                ['sem_boletos' => $semBol, 'boletos' => count($bols)]);
+                ['sem_boletos' => $semBol, 'boletos' => count($bols),
+                    'boleto_pdf' => $bolPdf !== null]);
             $id = af_salvar($base, $centro, $centroNome, $pedido, $chave,
                 $campos);
             if ($blob !== '') { af_blob_salvar($id, 'NF_Pdf', $blob); }
