@@ -55,6 +55,14 @@
 .rari .btn-gray {height:24px;padding:2px 10px;border:1px solid #b6c2ce;border-radius:4px;
     background:#dde4ea;color:#33475c;font-size:11px}
 .rari-red {color:#c00;font-weight:700;font-size:11px;white-space:nowrap}
+.rari-prog {margin:4px 0 8px;border:1px solid #c8d5e2;border-radius:6px;
+    background:#f4f8fc;padding:6px 12px;font-size:12px}
+.rari-prog ul {list-style:none;margin:0;padding:0}
+.rari-prog li {padding:1px 0;color:#33475c}
+.rari-prog li::before {content:'· ';font-weight:700}
+.rari-prog li[data-st=run]::before {content:'⟳ ';color:#b45309}
+.rari-prog li[data-st=ok]::before {content:'✔ ';color:#15803d}
+.rari-prog li[data-st=err]::before {content:'✖ ';color:#b91c1c}
 .rari-note {font-size:11px;color:#33475c;margin:0}
 .rari-log {font-size:11px;color:#5d7185;border-top:1px solid #b9c8d6;padding-top:6px}
 .rari .lup-wrap {position:relative;display:block}
@@ -106,8 +114,6 @@ Use o botão <strong>XML</strong> para importar uma NF-e e preencher os campos.<
         value="<?= date('Y-m-d') ?>"></label>
     <label class="sm">Nº Pedido<input id="rari-pedido" inputmode="numeric"
         title="Número do pedido no centro"></label>
-    <button type="button" class="btn-sec" id="rari-carregar" disabled
-        title="Carrega a NF importada (Pedidos Importados)">&#9193; Carregar</button>
     <button type="button" class="btn-sec" id="rari-pdfbtn" hidden
         title="Abrir o PDF da nota fiscal">&#128196; PDF</button>
     <label class="sm">Fornecedor<span class="lup-wrap"><input id="rari-fornecedor"
@@ -121,6 +127,14 @@ Use o botão <strong>XML</strong> para importar uma NF-e e preencher os campos.<
     <label class="sm">Obra Nº ID<input></label>
     <label class="md">CNO da Obra<input></label>
     <label class="md">CIB<input></label>
+</div>
+<div class="rari-prog" id="rari-impprog" hidden>
+    <ul id="rari-impprog-list">
+        <li id="rari-fase-pdf" data-st="idle"><span>PDF das imagens: aguardando</span></li>
+        <li id="rari-fase-xml" data-st="idle"><span>Importação do XML: aguardando</span></li>
+        <li id="rari-fase-bol" data-st="idle"><span>Boletos: aguardando</span></li>
+        <li id="rari-fase-dados" data-st="idle"><span>Dados na tela: aguardando</span></li>
+    </ul>
 </div>
 </fieldset>
 
@@ -341,6 +355,13 @@ Use o botão <strong>XML</strong> para importar uma NF-e e preencher os campos.<
         <th colspan="2"></th>
         <th class="col-valor" id="rari-t-vipi">0,00</th><th></th></tr></tfoot>
     </table></div>
+    <div id="rari-itens-vazio" hidden style="margin:8px 10px;padding:8px 12px;
+        background:#fef2f2;border:1px solid #fecaca;border-radius:4px;
+        color:#991b1b;font-size:12px;line-height:1.5">
+        <b>Não foram encontrados itens compatíveis entre pedido e nota fiscal.</b><br>
+        Verifique se a nota fiscal pertence ao pedido ou entre em contato
+        com o fornecedor para ajustar a nota caso seja necessário.
+    </div>
 </div>
 
 <div class="secbox" id="rari-g-parcelas" hidden>
@@ -595,10 +616,15 @@ document.getElementById('rari-no').addEventListener('click', function () {
         tb.replaceChildren();
         var tp = 0, td = 0, ti = 0, tc = 0, tv = 0;
         // so entram no documento os itens da NF com item de pedido valido;
-        // os demais ficam listados apenas nas Divergencias
+        // os demais ficam listados apenas nas Divergencias.
+        // pedido informado mas nao encontrado -> grade vazia (pedFalhou);
+        // sem pedido informado -> mostra a NF inteira ate o operador informar
         var lista = pedItens.length
             ? nfItens.filter(function (nf) { return !!pedItemPorNum(nf.pedIx); })
-            : nfItens;
+            : (pedFalhou ? [] : nfItens);
+        document.getElementById('rari-itens-vazio').hidden =
+            !(nfItens.length && !lista.length &&
+              (pedItens.length || pedFalhou));
         lista.forEach(function (it, i) {
             tp += it.vprod; td += it.vdesc; ti += it.vprod;
             tc += it.vprod + it.vipi; tv += it.vipi;
@@ -790,7 +816,11 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 pedDlg.close();
                 mostrarComparacao(p, j);
             })
-            .catch(function (e) { pedStatus.textContent = e.message; });
+            .catch(function (e) {
+                pedStatus.textContent = e.message;
+                pedFalhou = true;
+                renderItens();
+            });
     });
     document.getElementById('rari-ped-pular').addEventListener('click', function () {
         pedDlg.close();
@@ -808,9 +838,10 @@ document.getElementById('rari-no').addEventListener('click', function () {
             }
         });
     });
-    var pedItens = [];
+    var pedItens = [], pedFalhou = false;
     function mostrarComparacao(ped, j) {
         pedItens = j.itens;
+        pedFalhou = false;
         pedAtual = ped;
         aplicarAlias();
         document.getElementById('rari-cmp-titulo').textContent =
@@ -1092,10 +1123,11 @@ document.getElementById('rari-no').addEventListener('click', function () {
     });
     // ---------- fila do celular (msoft.AR_Temp): botao Carregar ----------
     var pedInpC = document.getElementById('rari-pedido'),
-        btnCar = document.getElementById('rari-carregar'),
         tmpDlg = document.getElementById('rari-tmp-dlg'),
         tempRegId = null,
         urlTmp = <?= json_encode(url('ar-temp')) ?>,
+        urlTmpConv = <?= json_encode(url('ar-temp-converter')) ?>,
+        urlTmpImp = <?= json_encode(url('ar-temp-importar')) ?>,
         urlTmpReg = <?= json_encode(url('ar-temp-reg')) ?>,
         urlTmpPdf = <?= json_encode(url('ar-temp-pdf')) ?>,
         urlTmpXml = <?= json_encode(url('ar-temp-xml')) ?>;
@@ -1109,18 +1141,19 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 + '&pedido=' + encodeURIComponent(pedInpC.value.trim()))
             .then(function (r) { return r.json(); });
     }
+    // ao mudar pedido/centro/base: 1 NF utilizavel na fila -> carrega
+    // direto; varias -> abre a lista p/ escolher; nenhuma -> nada faz
     function checarTemp() {
-        btnCar.disabled = true;
-        btnCar.innerHTML = '&#9193; Carregar';
         if (!pedInpC.value.trim() || !centroCodigo()) { return; }
         buscarFila().then(function (j) {
             var usaveis = j.ok ? j.regs.filter(function (r) {
                 return !!(r.temXml || r.NF_Chave || r.temPdf);
             }) : [];
-            if (usaveis.length) {
-                btnCar.disabled = false;
-                btnCar.innerHTML = '&#9193; Carregar (' + usaveis.length + ')';
-                btnCar.title = usaveis.length + ' NF(s) anexada(s) a este pedido';
+            if (usaveis.length === 1
+                    && tempRegId !== usaveis[0].AR_Temp_Id) {
+                carregarReg(usaveis[0].AR_Temp_Id, usaveis[0]);
+            } else if (usaveis.length > 1) {
+                abrirNfs();
             }
         }).catch(function () {});
     }
@@ -1166,7 +1199,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 b.title = b.disabled ? 'Sem NF anexada' : '';
                 b.addEventListener('click', function () {
                     tmpDlg.close();
-                    carregarReg(r.AR_Temp_Id);
+                    carregarReg(r.AR_Temp_Id, r);
                 });
                 cB.append(b);
                 tr.append(cB);
@@ -1187,23 +1220,6 @@ document.getElementById('rari-no').addEventListener('click', function () {
         tmpDlg.showModal();
     }
     document.getElementById('rari-nfbtn').addEventListener('click', abrirNfs);
-    // Carregar: sem perguntas — so 1 envio por pedido na fila; processa
-    // o que houver (pdf+chave sob demanda), pega o xml e preenche a tela
-    btnCar.addEventListener('click', function () {
-        buscarFila().then(function (j) {
-            var usaveis = j.ok ? j.regs.filter(function (r) {
-                return !!(r.temXml || r.NF_Chave || r.temPdf);
-            }) : [];
-            if (!usaveis.length) {
-                alert('Nenhuma NF anexada a este pedido.');
-                btnCar.disabled = true;
-                return;
-            }
-            carregarReg(usaveis[0].AR_Temp_Id);
-        }).catch(function () {
-            alert('Falha ao consultar a fila do celular.');
-        });
-    });
     // anexar fotos/pdf direto da tela — mesmo pipeline do celular
     document.getElementById('rari-tmp-foto').addEventListener('click',
         function () { inFotos.click(); });
@@ -1374,54 +1390,120 @@ document.getElementById('rari-no').addEventListener('click', function () {
         // divergencias calculadas na importacao
         renderDivergenciasImp(imp.divs || []);
     }
-    function carregarReg(id) {
-        btnCar.disabled = true;
-        btnCar.innerHTML = '⟳ Carregando…';
-        fetch(urlImpReg + '?id=' + encodeURIComponent(id))
-            .then(function (r) { return r.json(); })
-            .then(function (j) {
-                btnCar.disabled = false;
-                checarTemp();
-                if (!j.ok) {
-                    alert((j.erro || 'Registro não encontrado.') +
-                        '\n\nUse o botão "Importar Dados" na tela Scanner ' +
-                        '→ Pedidos Importados.');
-                    return;
-                }
-                tempRegId = id;
-                btnPdf.hidden = false;
-                pedAtual = String((j.reg || {}).Pedido_CentroNumero || '');
-                if (j.imp) {
-                    preencherImp(j.imp, j.reg || {});
-                } else {
-                    // nao importada: libera chave + PDF p/ digitacao manual
-                    set('rari-chave', (j.reg || {}).NF_Chave || '');
-                    alert('Esta nota não foi importada' +
-                        ((j.reg || {}).ErroImp
-                            ? ':\n\n✖ ' + j.reg.ErroImp + '\n\n' : '. ') +
-                        'PDF e chave liberados — preencha os dados ' +
-                        'manualmente a partir do PDF.');
-                }
-                pedNum.value = pedAtual;
-                setTimeout(function () {
-                    document.getElementById('rari-ped-ok').click();
-                }, 50);
-            })
-            .catch(function () {
-                btnCar.disabled = false;
-                checarTemp();
-                alert('Falha ao carregar o registro.');
+    // painel de fases do carregamento: pdf das imagens, importacao do
+    // xml, status dos boletos e preenchimento da tela
+    function bolInfo(reg) {
+        try {
+            var c = JSON.parse((reg && reg.Campos) || '{}');
+            return {n: c.boletos || 0, pdf: !!c.boleto_pdf};
+        } catch (e) { return {n: 0, pdf: false}; }
+    }
+    function fase(id, st, txt) {
+        var li = document.getElementById('rari-fase-' + id);
+        li.dataset.st = st;
+        li.firstElementChild.textContent = txt;
+    }
+    function carregarReg(id, reg) {
+        reg = reg || {};
+        pedFalhou = false;
+        var bol = bolInfo(reg);
+        document.getElementById('rari-impprog').hidden = false;
+        fase('bol', 'ok', (bol.n || bol.pdf)
+            ? 'Boletos incluídos: ' + bol.n + ' foto(s)'
+                + (bol.pdf ? ' + PDF' : '')
+            : 'Nota sem boletos');
+        var conv = !!(reg.temPdf && !reg.temXml && !reg.temImp),
+            imp = !reg.temImp;
+        if (!conv) {
+            fase('pdf', 'ok', 'PDF da nota já montado');
+        } else {
+            fase('pdf', 'run',
+                'Convertendo imagens da NF e boletos em PDF…');
+        }
+        var chain = Promise.resolve();
+        if (conv) {
+            chain = chain.then(function () {
+                return fetch(urlTmpConv + '?id=' + encodeURIComponent(id),
+                        {method: 'POST'})
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        fase('pdf', j.ok ? 'ok' : 'err', j.ok
+                            ? 'PDF pesquisável gerado (NF + boletos)'
+                            : 'Conversão falhou: ' + (j.erro || ''));
+                    });
             });
+        }
+        if (!imp) {
+            fase('xml', 'ok', 'Dados do XML já importados');
+        } else if (reg.ErroImp) {
+            fase('xml', 'err',
+                'Importação anterior falhou: ' + reg.ErroImp);
+        } else {
+            chain = chain.then(function () {
+                fase('xml', 'run',
+                    'Importando dados do XML '
+                    + '(SEFAZ → parse → divergências)…');
+                return fetch(urlTmpImp + '?id=' + encodeURIComponent(id),
+                        {method: 'POST'})
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        fase('xml', j.ok ? 'ok' : 'err', j.ok
+                            ? 'XML importado — ' + (j.div || 0)
+                                + ' divergência(s)'
+                            : 'Importação falhou: ' + (j.erro || ''));
+                    });
+            });
+        }
+        chain.then(function () {
+            fase('dados', 'run', 'Carregando dados na tela…');
+            tempRegId = id;
+            return fetch(urlImpReg + '?id=' + encodeURIComponent(id))
+                .then(function (r) { return r.json(); });
+        }).then(function (j) {
+            fase('dados', 'ok', 'Tela preenchida');
+            checarTemp();
+            if (!j.ok) {
+                alert((j.erro || 'Registro não encontrado.') +
+                    '\n\nUse o botão "Importar Dados" na tela Scanner ' +
+                    '→ Pedidos Importados.');
+                return;
+            }
+            btnPdf.hidden = false;
+            pedAtual = String((j.reg || {}).Pedido_CentroNumero || '');
+            if (j.imp) {
+                preencherImp(j.imp, j.reg || {});
+            } else {
+                // nao importada: libera chave + PDF p/ digitacao manual
+                set('rari-chave', (j.reg || {}).NF_Chave || '');
+                alert('Esta nota não foi importada' +
+                    ((j.reg || {}).ErroImp
+                        ? ':\n\n✖ ' + j.reg.ErroImp + '\n\n' : '. ') +
+                    'PDF e chave liberados — preencha os dados ' +
+                    'manualmente a partir do PDF.');
+            }
+            pedNum.value = pedAtual;
+            setTimeout(function () {
+                document.getElementById('rari-ped-ok').click();
+            }, 50);
+        }).catch(function () {
+            fase('dados', 'err', 'Falha ao carregar o registro.');
+            checarTemp();
+            alert('Falha ao carregar o registro.');
+        });
     }
     document.getElementById('rari-tmp-fechar').addEventListener('click', function () {
         tmpDlg.close();
     });
-    // Concluir: remove da fila temporaria os envios do pedido.
-    // (A gravacao real do AR no ERP ainda aguarda o trace de INSERT/UPDATE.)
+    // Concluir: grava o AR de verdade no ERP (rota ar-incluir-gravar —
+    // port do trace de inclusao). Depois remove o registro da fila.
     document.getElementById('rari-confirmar').addEventListener('click', function () {
         var ped = pedInpC.value.trim();
         if (!centroCodigo() || !ped) {
             alert('Selecione o Centro de Negócio e informe o Nº do Pedido.');
+            return;
+        }
+        if (!tempRegId) {
+            alert('Carregue uma Nota Fiscal da fila antes de concluir.');
             return;
         }
         // regra: a AR so fecha quando a soma dos itens (prod+ipi-desc +
@@ -1444,27 +1526,62 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 return;
             }
         }
-        if (!confirm('Concluir o AR do pedido ' + ped +
-                '?\n\nOs anexos temporários deste pedido serão removidos da fila.')) {
+        if (!confirm('Concluir e GRAVAR o AR do pedido ' + ped +
+                ' na base ' + document.getElementById('rari-base').value +
+                '?\n\nO registro da fila será consumido.')) {
             return;
         }
         var fd = new FormData();
-        fd.append('base', document.getElementById('rari-base').value);
-        fd.append('centro', centroCodigo());
-        fd.append('pedido', ped);
-        fetch(<?= json_encode(url('ar-temp-limpar')) ?>, {method: 'POST', body: fd})
+        fd.append('id', tempRegId);
+        fetch(<?= json_encode(url('ar-incluir-gravar')) ?>, {method: 'POST', body: fd})
             .then(function (r) { return r.json(); })
             .then(function (j) {
-                if (!j.ok) { throw new Error(j.erro || 'Falha ao concluir.'); }
-                alert('Fila do pedido ' + ped + ' limpa (' +
-                    (j.removidos || 0) + ' registro(s) removido(s)).');
-                btnCar.disabled = true;
-                btnCar.innerHTML = '&#9193; Carregar';
+                if (!j.ok) { throw new Error(j.erro || 'Falha ao incluir.'); }
+                var msg = 'AR ' + j.ar + ' (centro ' + j.ar_cen + ') incluída!\n' +
+                    'Documento de Entrada: ' + j.ent + '\n' +
+                    'Títulos a pagar: ' + (j.titulos || []).join(', ');
+                if (j.avisos && j.avisos.length) {
+                    msg += '\n\nAvisos:\n- ' + j.avisos.join('\n- ');
+                }
+                alert(msg);
+                tempRegId = null;
+                document.getElementById('rari-impprog').hidden = true;
             })
             .catch(function (e) { alert(e.message); });
     });
     document.getElementById('rari-cmp-fechar').addEventListener('click', function () {
         cmpDlg.close();
     });
+    // entrada direta pela fila (?temp=<AR_Temp_Id>): busca o registro,
+    // preenche base/centro/pedido e carrega a nota na tela
+    var tempParam = parseInt(new URLSearchParams(location.search)
+            .get('temp') || '0', 10);
+    if (tempParam > 0) {
+        fetch(urlTmpReg + '?id=' + tempParam)
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!j.ok) {
+                    alert(j.erro || 'Registro da fila não encontrado.');
+                    return;
+                }
+                var reg = j.reg || {},
+                    ci = document.getElementById('rari-centro');
+                if (reg.Base) {
+                    document.getElementById('rari-base').value = reg.Base;
+                }
+                if (reg.Centro_Cod) {
+                    ci.value = reg.Centro_Cod
+                        + (reg.Centro_Nome ? ' — ' + reg.Centro_Nome : '');
+                    ci.dataset.codigo = reg.Centro_Cod;
+                }
+                if (reg.Pedido_CentroNumero) {
+                    pedInpC.value = reg.Pedido_CentroNumero;
+                }
+                carregarReg(tempParam, reg);
+            })
+            .catch(function () {
+                alert('Falha ao abrir o registro da fila.');
+            });
+    }
 })();
 </script>

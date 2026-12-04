@@ -16,7 +16,9 @@ $ROTAS_TELA = [
     'ar-digital' => 'ar-digital',
     'registrar-nf' => 'ar-digital',
     'ar-foto' => 'ar-digital',
+    'ar-transmitir' => 'ar-digital',
     'ar-foto-salvar' => 'ar-digital',
+    'ar-chave-ler' => 'ar-digital',
     'ar-temp' => 'ar-digital',
     'ar-temp-reg' => 'ar-digital',
     'ar-temp-pdf' => 'ar-digital',
@@ -24,7 +26,10 @@ $ROTAS_TELA = [
     'ar-temp-converter' => 'ar-digital',
     'ar-temp-importar' => 'ar-fila',
     'ar-temp-excluir' => 'ar-fila',
+    'ar-temp-xml' => 'ar-fila',
+    'ar-temp-chave' => 'ar-fila',
     'ar-imp-reg' => 'registro-ar',
+    'ar-incluir-gravar' => 'registro-ar',
     'ar-temp-limpar' => 'ar-digital',
     'ar-fila' => 'ar-fila',
     'followup-pedidos' => 'followup-pedidos',
@@ -1806,12 +1811,43 @@ switch ($rota) {
             'manifest' => 'registrar-nf.json'], 'base');
         exit;
 
+    case 'ar-transmitir':
+        // Notas concluidas no aparelho (IndexedDB) aguardando envio —
+        // o usuario transmite e o servidor confirma; so entao o JS apaga.
+        exigir_login();
+        rar_beta_gate();
+        render('ar_transmitir', ['titulo' => 'Transmitir Notas'], 'base');
+        exit;
+
     case 'ar-fila':
         // Fila de capturas do AR Digital — listagem p/ importacao em lote.
         exigir_login();
         rar_beta_gate();
         render('ar_fila', ['titulo' => 'Pedidos Importados — fila AR',
             'regs' => af_listar_tudo()]);
+        exit;
+
+    case 'ar-chave-ler':
+        // Recebe a foto do close-up da chave e devolve os 44 digitos
+        // lidos por OCR (realce incluso) — usado pela tela registrar-nf
+        // para mostrar a chave ainda no cadastro.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $f = ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
+                ? $_FILES['foto']['tmp_name'] : null;
+            if ($f === null) {
+                throw new InvalidArgumentException('Foto não enviada.');
+            }
+            $chave = af_chave_da_foto($f);
+            echo json_encode(['ok' => $chave !== null, 'chave' => $chave],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
         exit;
 
     case 'ar-foto-salvar':
@@ -1856,10 +1892,10 @@ switch ($rota) {
                                'name' => (string) $fb['name'][$i]];
                 }
             }
-            $semBol = ($_POST['sembol'] ?? '0') === '1';
             $bolPdf =
                 ($_FILES['bolpdf']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
                     ? $_FILES['bolpdf']['tmp_name'] : null;
+            $semBol = !$bols && $bolPdf === null;
             $xml = '';
             if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
                 $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
@@ -1887,7 +1923,7 @@ switch ($rota) {
             $chave = $xml !== '' ? af_xml_chave($xml) : null;
             if ($chave === null) {
                 $dig = preg_replace('/\D/', '', (string) ($_POST['chave'] ?? ''));
-                if (strlen($dig) === 44 && ar_chave_dv_ok($dig)) {
+                if (ar_chave_valida($dig)) {
                     $chave = $dig;
                 }
             }
@@ -2015,13 +2051,75 @@ switch ($rota) {
             if ($id <= 0) {
                 throw new InvalidArgumentException('Registro inválido.');
             }
-            $r = af_importar($id);
+            $r = af_importar($id, true);
             if (!$r['ok']) {
                 http_response_code(400);
                 echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
                 exit;
             }
             echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-xml':
+        // POST {id} + arquivo 'xml': anexa o XML baixado manualmente
+        // (SEFAZ fora de prazo / meudanfe sem retorno) e ja roda o
+        // pipeline de importacao com ele.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? 0);
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE)
+                    !== UPLOAD_ERR_OK) {
+                throw new InvalidArgumentException('Envie o arquivo XML.');
+            }
+            $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
+            if (!str_contains($xml, '<')) {
+                throw new InvalidArgumentException('Arquivo não é XML.');
+            }
+            af_xml_atualizar($id, $xml);
+            $r = af_importar($id, true);
+            if (!$r['ok']) {
+                http_response_code(400);
+            }
+            echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-temp-chave':
+        // POST {id, chave}: digita/corrige a chave na fila (scanner/OCR
+        // nao leu ou leu errado). Valida e limpa o erro — a linha volta
+        // a ser importavel pelo lote ou pelo retry.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? 0);
+            $dig = preg_replace('/\D/', '', (string) ($_POST['chave'] ?? ''));
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            if (!ar_chave_valida($dig)) {
+                throw new InvalidArgumentException(
+                    'Chave inválida (mês/modelo/dígito não conferem).');
+            }
+            execute('UPDATE msoft.AR_Temp SET NF_Chave = ?, ErroImp = NULL
+                WHERE AR_Temp_Id = ?', [$dig, $id]);
+            echo json_encode(['ok' => true, 'chave' => $dig]);
         } catch (Throwable $t) {
             http_response_code(400);
             echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
@@ -2052,6 +2150,30 @@ switch ($rota) {
         // preenchimento manual
         echo json_encode(['ok' => true, 'imp' => $imp,
             'reg' => $reg[0]], JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+
+    case 'ar-incluir-gravar':
+        // POST {id}: gravacao REAL do AR na base ERP (treino em beta) —
+        // port do trace "Inclusao de AR nfs.trc" (rarg_incluir).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+            if ($id <= 0) {
+                throw new InvalidArgumentException('Registro inválido.');
+            }
+            $r = rarg_incluir($id);
+            if (!$r['ok']) {
+                http_response_code(400);
+            }
+            echo json_encode($r, JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
         exit;
 
     case 'ar-temp-limpar':

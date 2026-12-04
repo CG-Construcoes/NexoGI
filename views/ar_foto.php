@@ -40,10 +40,6 @@
     filter:drop-shadow(0 0 3px rgba(220,38,38,.8))}
 @keyframes arscan {0%,100% {transform:translateY(0)}
     50% {transform:translateY(64px)}}
-.arf .sembol {display:flex;align-items:center;gap:8px;margin-top:10px;
-    font-size:14px;font-weight:600;color:#33475c;
-    text-transform:none;letter-spacing:0}
-.arf .sembol input {width:20px;height:20px;margin:0}
 .arf #arf-chavebtn {width:100%;height:52px;font-size:15px;font-weight:700;
     border-radius:8px;border:1px solid #1d4ed8;color:#fff;cursor:pointer;
     background:linear-gradient(180deg,#2563eb,#1d4ed8)}
@@ -53,6 +49,13 @@
     border:1px solid #a3b3c4;border-radius:6px}
 .arf #arf-chavemsg {margin:0;font-size:13px;font-weight:600}
 .arf #arf-chavemsg.ok {color:#15803d;word-break:break-all}
+.arf #arf-digbox {margin-top:10px;display:flex;gap:8px}
+.arf #arf-digbox[hidden] {display:none}
+.arf #arf-chavedig {flex:1;height:40px;padding:0 10px;font-size:15px;
+    font-family:monospace;border:1px solid #94a3b8;border-radius:6px}
+.arf #arf-digok {height:40px;padding:0 14px;font-size:14px;font-weight:700;
+    border:1px solid #1d4ed8;border-radius:6px;background:#1d4ed8;
+    color:#fff;cursor:pointer}
 .arf #arf-prog {margin-top:14px}
 .arf #arf-prog[hidden] {display:none}
 .arf .pbar {height:16px;background:#dbe4ee;border-radius:8px;overflow:hidden}
@@ -75,6 +78,37 @@
     border-radius:8px;border:1px solid #9db2c4;cursor:pointer}
 .conf #arf-sim {background:#15803d;color:#fff;border-color:#15803d}
 .conf #arf-nao {background:#eef3f8;color:#33475c}
+.arf .scan {position:fixed;inset:0;background:#0b1523;z-index:60;display:flex;
+    flex-direction:column;align-items:center;justify-content:center}
+.arf .scan[hidden] {display:none}
+.arf .scan video {width:100%;height:100%;object-fit:cover;position:absolute;
+    inset:0}
+.arf .scan-mira {position:absolute;left:6%;right:6%;top:32%;height:34%;
+    border:2.5px dashed #dc2626;border-radius:10px;
+    box-shadow:0 0 0 9999px rgba(11,21,35,.55)}
+.arf .scan.foto .scan-mira, .arf .scan.foto .scan-laser {display:none}
+.arf .scan-laser {position:absolute;left:8%;right:8%;height:3px;top:34%;
+    background:#dc2626;border-radius:2px;
+    box-shadow:0 0 8px 2px rgba(220,38,38,.85);
+    animation:arlaser 2s ease-in-out infinite}
+@keyframes arlaser {0%,100% {transform:translateY(0)}
+    50% {transform:translateY(29vh)}}
+.arf .scan-msg {position:absolute;bottom:120px;left:10%;right:10%;
+    text-align:center;color:#fff;font-size:14px;font-weight:600;
+    text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.arf .scan-btns {position:absolute;bottom:26px;left:10%;right:10%;
+    display:flex;gap:10px}
+.arf .scan-btns button {flex:1;height:50px;font-size:14px;font-weight:700;
+    border-radius:8px;border:1px solid #fff;background:rgba(255,255,255,.14);
+    color:#fff}
+.arf .scan-btns button.atv {background:#2563eb;border-color:#2563eb}
+.arf .scan-modos {position:absolute;top:14px;left:8%;right:8%;display:flex;
+    gap:8px;z-index:2}
+.arf .scan-modos button {flex:1;height:42px;font-size:13px;font-weight:700;
+    border-radius:8px;border:1px solid #fff;background:rgba(255,255,255,.14);
+    color:#fff}
+.arf .scan-modos button.atv {background:#2563eb;border-color:#2563eb}
+.arf .scan.foto .scan-modos {display:none}
 </style>
 
 <div class="arf">
@@ -118,13 +152,39 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
     <line class="scanline" x1="20" y1="16" x2="280" y2="16"
         stroke="#dc2626" stroke-width="2" opacity="0.9"/>
 </svg>
-<p class="guia">Fotografe bem de perto, só a área da chave
-(código de barras e os 44 números).</p>
-<button type="button" id="arf-chavebtn">&#128247; Foto da Chave</button>
+<p class="guia">Aponte a câmera para o código de barras ou os 44 números
+da chave — ou fotografe bem de perto só a área da chave.</p>
+<div class="btns">
+    <button type="button" id="arf-scanbtn">&#128250; Ler pela Câmera</button>
+    <button type="button" id="arf-chavebtn">&#128247; Foto da Chave</button>
+    <button type="button" id="arf-digbtn">&#9000; Digitar Chave</button>
+</div>
+<div id="arf-digbox" hidden>
+    <input type="text" id="arf-chavedig" inputmode="numeric" maxlength="60"
+        placeholder="Digite a chave de acesso (44 ou 50 dígitos)">
+    <button type="button" id="arf-digok">Confirmar</button>
+</div>
 <input type="file" id="arf-chavefile" accept="image/*" capture="environment" hidden>
 <div id="arf-chavebox" hidden>
     <img id="arf-chavethumb" alt="">
     <p id="arf-chavemsg"></p>
+</div>
+
+<div class="scan" id="arf-scan" hidden>
+    <video id="arf-scanvid" playsinline muted autoplay></video>
+    <div class="scan-mira"></div>
+    <div class="scan-laser"></div>
+    <div class="scan-modos" id="arf-scanmodos">
+        <button type="button" data-modo="barra" class="atv">Cód. barras</button>
+        <button type="button" data-modo="qr">QR Code</button>
+        <button type="button" data-modo="ocr">Números (OCR)</button>
+    </div>
+    <p class="scan-msg" id="arf-scanmsg">Aponte para o código de barras da chave</p>
+    <div class="scan-btns">
+        <button type="button" id="arf-scanler" hidden>&#128250; Ler agora</button>
+        <button type="button" id="arf-scanfoto" hidden>&#128247; Capturar</button>
+        <button type="button" id="arf-scancancel">Concluir</button>
+    </div>
 </div>
 
 <label>2 — Páginas da Nota</label>
@@ -145,12 +205,13 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
 </div>
 <input type="file" id="arf-boletos" accept="image/*" multiple hidden>
 <input type="file" id="arf-bolpdf" accept=".pdf,application/pdf" hidden>
-<label class="sembol"><input type="checkbox" id="arf-sembol">
-    Esta nota não tem boletos</label>
 <div class="thumbs" id="arf-thumbsbol"></div>
 
-<button type="button" class="pri" id="arf-salvar"
-    style="width:100%;margin-top:20px">&#10004; Concluir e Salvar</button>
+<div class="btns" style="margin-top:20px">
+    <button type="button" id="arf-local">&#10004; Concluir</button>
+    <button type="button" class="pri" id="arf-salvar"
+        style="flex:1.6">&#10514; Concluir e Transmitir</button>
+</div>
 <div id="arf-prog" hidden>
     <div class="pbar"><div class="pfill" id="arf-pfill"></div></div>
     <p id="arf-pmsg"></p>
@@ -169,6 +230,10 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
 </div>
 
 <script src="<?= url('static/js/zxing.min.js') ?>"></script>
+<script src="<?= url('static/js/quagga.min.js') ?>"></script>
+<script src="<?= url('static/js/jsqr.js') ?>"></script>
+<script src="<?= url('static/js/tesseract.min.js') ?>"></script>
+<script src="<?= url('static/js/ar_local.js') ?>"></script>
 <script>
 (function () {
     var baseSel = document.getElementById('arf-base'),
@@ -185,11 +250,11 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         thumbsBol = document.getElementById('arf-thumbsbol'),
         inBol = document.getElementById('arf-boletos'),
         inBolPdf = document.getElementById('arf-bolpdf'),
-        semBol = document.getElementById('arf-sembol'),
         arqs = document.getElementById('arf-arqs'),
         msg = document.getElementById('arf-msg'),
         conf = document.getElementById('arf-conf'),
         btnSalvar = document.getElementById('arf-salvar'),
+        btnLocal = document.getElementById('arf-local'),
         fotos = [], pdfFile = null, boletos = [], bolPdf = null,
         chaveFile = null, chaveOk = '',
         centros = [], centroCod = '', centroNome = '',
@@ -197,6 +262,10 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
 
     // digito verificador mod11 da chave de 44 digitos (mesma regra do php)
     function chaveDvOk(k) {
+        var mm = parseInt(k.substr(4, 2), 10);
+        if (mm < 1 || mm > 12) { return false; }
+        var mod = k.substr(20, 2);
+        if (mod !== '55' && mod !== '65') { return false; }
         var soma = 0, peso = 2, i;
         for (i = 42; i >= 0; i--) {
             soma += parseInt(k[i], 10) * peso;
@@ -208,8 +277,99 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
     }
     // 1 — foto dedicada da chave: tenta o codigo de barras (ZXing) no
     // aparelho; sem leitura, o servidor faz OCR do close-up no salvar
+    // no PC, "Foto da Chave" abre o scanner (webcam le o codigo de
+    // barras direto); sem webcam ou no celular, input/arquivo nativo
     document.getElementById('arf-chavebtn').addEventListener('click',
-        function () { inChave.click(); });
+        function () {
+            if (!ehMobile() && temCamera()) {
+                abrirScan(function () { inChave.click(); });
+            } else {
+                inChave.click();
+            }
+        });
+    // digitacao manual: se scanner/foto nao leem, o operador abre a nota
+    // e digita a chave — mesma validacao local (mes/modelo/DV; 50 NFS-e)
+    var digBox = document.getElementById('arf-digbox'),
+        digInp = document.getElementById('arf-chavedig');
+    document.getElementById('arf-digbtn').addEventListener('click',
+        function () {
+            digBox.hidden = !digBox.hidden;
+            if (!digBox.hidden) { digInp.focus(); }
+        });
+    function confirmarChaveDig() {
+        var d = chaveDoTexto(digInp.value);
+        if (!d) {
+            chaveBox.hidden = false;
+            chaveThumb.hidden = true;
+            chaveMsg.className = '';
+            chaveMsg.textContent = 'Chave inválida — confira os dígitos '
+                + '(44 para NF-e, 50 para NFS-e).';
+            digInp.focus();
+            return;
+        }
+        digBox.hidden = true;
+        chaveOk = d;
+        chaveBox.hidden = false;
+        chaveThumb.hidden = !chaveFile;
+        chaveMsg.className = 'ok';
+        chaveMsg.textContent = '✔ Chave: ' + d;
+    }
+    document.getElementById('arf-digok').addEventListener('click',
+        confirmarChaveDig);
+    digInp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); confirmarChaveDig(); }
+    });
+    // cadeia local para uma imagem estatica: Quagga (1D) -> jsQR ->
+    // ZXing (multi). Resolve a chave ou null (sem tocar no servidor).
+    function lerChaveDaImagem(urlImg) {
+        return new Promise(function (resolve) {
+            var done = false;
+            function fim(d) {
+                if (!done) { done = true; resolve(d); }
+            }
+            function tentaQr() {
+                var im = new Image();
+                im.onload = function () {
+                    var cv = document.createElement('canvas');
+                    cv.width = Math.min(im.naturalWidth, 1600);
+                    cv.height = Math.round(im.naturalHeight
+                        * cv.width / im.naturalWidth);
+                    var ctx = cv.getContext('2d');
+                    ctx.drawImage(im, 0, 0, cv.width, cv.height);
+                    if (window.jsQR) {
+                        var img = ctx.getImageData(0, 0, cv.width,
+                                cv.height),
+                            q = jsQR(img.data, cv.width, cv.height),
+                            d = q && q.data ? chaveDoTexto(q.data) : null;
+                        if (d) { return fim(d); }
+                    }
+                    tentaZxing();
+                };
+                im.onerror = tentaZxing;
+                im.src = urlImg;
+            }
+            function tentaZxing() {
+                if (!window.ZXing) { return fim(null); }
+                new ZXing.BrowserMultiFormatReader()
+                    .decodeFromImageUrl(urlImg)
+                    .then(function (r) { fim(chaveDoTexto(r.getText())); })
+                    .catch(function () { fim(null); });
+            }
+            if (window.Quagga) {
+                Quagga.decodeSingle({src: urlImg, numOfWorkers: 0,
+                    locate: true,
+                    decoder: {readers: ['code_128_reader', 'i2of5_reader',
+                        'ean_reader', 'code_39_reader',
+                        'codabar_reader']}},
+                    function (res) {
+                        var d = chaveDoTexto(res && res.codeResult
+                            && res.codeResult.code);
+                        if (d) { return fim(d); }
+                        tentaQr();
+                    });
+            } else { tentaQr(); }
+        });
+    }
     inChave.addEventListener('change', function () {
         var f = inChave.files[0];
         inChave.value = '';
@@ -220,49 +380,289 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         comprimir(f).then(function (c) {
             chaveFile = c;
             chaveOk = '';
+            chaveThumb.hidden = false;
             chaveThumb.src = URL.createObjectURL(c);
-            if (!window.ZXing) {
-                chaveMsg.textContent =
-                    'Foto anexada — a chave será lida no servidor.';
-                return;
-            }
             var u = URL.createObjectURL(c);
-            new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(u)
-                .then(function (r) {
-                    URL.revokeObjectURL(u);
-                    var d = String(r.getText() || '').replace(/\D/g, '');
-                    if (d.length === 44 && chaveDvOk(d)) {
-                        chaveOk = d;
-                        chaveMsg.className = 'ok';
-                        chaveMsg.textContent = '✔ Chave: ' + d;
-                    } else {
+            lerChaveDaImagem(u).then(function (d) {
+                URL.revokeObjectURL(u);
+                if (d) {
+                    chaveOk = d;
+                    chaveMsg.className = 'ok';
+                    chaveMsg.textContent = '✔ Chave: ' + d;
+                    return;
+                }
+                // sem leitura no aparelho: o servidor tenta o OCR
+                // da foto na hora e devolve a chave se achar
+                chaveMsg.textContent = 'Lendo a chave no servidor…';
+                var fd2 = new FormData();
+                fd2.append('foto', c, 'chave.jpg');
+                fetch(<?= json_encode(url('ar-chave-ler')) ?>,
+                        {method: 'POST', body: fd2})
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        if (j.ok && j.chave) {
+                            chaveOk = j.chave;
+                            chaveMsg.className = 'ok';
+                            chaveMsg.textContent = '✔ Chave: ' + j.chave;
+                        } else {
+                            chaveMsg.textContent =
+                                'Foto anexada — a chave será lida '
+                                + 'na fila de importação.';
+                        }
+                    })
+                    .catch(function () {
                         chaveMsg.textContent =
-                            'Foto anexada — a chave será lida no servidor.';
-                    }
-                })
-                .catch(function () {
-                    URL.revokeObjectURL(u);
-                    chaveMsg.textContent =
-                        'Foto anexada — a chave será lida no servidor.';
-                });
+                            'Foto anexada — a chave será lida '
+                            + 'na fila de importação.';
+                    });
+            });
         });
     });
+
+    // leitor de camera: UM stream, 3 motores —
+    //   barra: Quagga2 (Code128 do DANFE) por frame a cada 350ms
+    //   qr:    jsQR por frame a cada 300ms (QR de NFC-e traz a chave)
+    //   ocr:   Tesseract.js NO NAVEGADOR (digitos), toque "Ler agora"
+    var scanEl = document.getElementById('arf-scan'),
+        scanVid = document.getElementById('arf-scanvid'),
+        scanMsg = document.getElementById('arf-scanmsg'),
+        scanLerBtn = document.getElementById('arf-scanler'),
+        scanFotoBtn = document.getElementById('arf-scanfoto'),
+        scanTimer = null, scanBusy = false,
+        // 'scan' = leitura da chave | 'foto' = captura de imagem (PC/webcam)
+        scanModo = 'scan', scanFotoCb = null, scanFotoN = 0,
+        scanMotor = 'barra';
+
+    // touch = celular (input nativo abre a camera em alta resolucao);
+    // desktop = webcam via overlay
+    function ehMobile() {
+        return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    }
+    function temCamera() {
+        return !!(navigator.mediaDevices
+            && navigator.mediaDevices.getUserMedia);
+    }
+
+    function scanSucesso(d) {
+        fecharScan();
+        chaveOk = d;
+        chaveBox.hidden = false;
+        chaveThumb.hidden = !chaveFile;
+        chaveMsg.className = 'ok';
+        chaveMsg.textContent = '✔ Chave: ' + d;
+    }
+    function fecharScan() {
+        scanEl.hidden = true;
+        if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+        if (scanVid.srcObject) {
+            scanVid.srcObject.getTracks().forEach(function (t) { t.stop(); });
+            scanVid.srcObject = null;
+        }
+        scanBusy = false;
+        scanModo = 'scan'; scanFotoCb = null; scanFotoN = 0;
+        scanMotor = 'barra';
+        scanFotoBtn.hidden = true; scanLerBtn.hidden = true;
+        scanEl.classList.remove('foto');
+    }
+    // modo captura: abre a webcam, cada toque em Capturar gera uma foto
+    // (pages/boletos no PC); continua aberta para varias capturas
+    function abrirFoto(cb, fallback) {
+        if (!temCamera()) { fallback(); return; }
+        scanModo = 'foto'; scanFotoCb = cb; scanFotoN = 0;
+        scanFotoBtn.hidden = false; scanOcrBtn.hidden = true;
+        scanEl.classList.add('foto');
+        scanEl.hidden = false;
+        scanMsg.textContent = 'Enquadre a nota/boleto e toque em Capturar';
+        navigator.mediaDevices.getUserMedia(
+                {video: {facingMode: 'environment'}, audio: false})
+            .then(function (st) { scanVid.srcObject = st; })
+            .catch(function () { fecharScan(); fallback(); });
+    }
+    scanFotoBtn.addEventListener('click', function () {
+        if (scanModo !== 'foto' || !scanFotoCb || !scanVid.videoWidth) {
+            return;
+        }
+        var cv = document.createElement('canvas'),
+            w = Math.min(scanVid.videoWidth, 1600),
+            h = Math.round(scanVid.videoHeight * w / scanVid.videoWidth);
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(scanVid, 0, 0, w, h);
+        cv.toBlob(function (b) {
+            if (!b) { return; }
+            scanFotoCb(b);
+            scanFotoN++;
+            scanMsg.textContent = '✔ ' + scanFotoN
+                + (scanFotoN === 1 ? ' foto capturada' : ' fotos capturadas')
+                + ' — capture outra ou toque em Concluir';
+        }, 'image/jpeg', 0.85);
+    });
+    // frame do video -> canvas (compartilhado pelos 3 motores)
+    function frameCanvas(maxW) {
+        if (!scanVid.videoWidth) { return null; }
+        var w = Math.min(scanVid.videoWidth, maxW || 1400),
+            h = Math.round(scanVid.videoHeight * w / scanVid.videoWidth),
+            cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(scanVid, 0, 0, w, h);
+        return cv;
+    }
+    // extrai a chave de qualquer texto: 44 com DV; 50 (NFS-e);
+    // textos maiores (URL de QR) -> janela deslizante de 44 com DV
+    function chaveDoTexto(t) {
+        var d = String(t || '').replace(/\D/g, ''), i, s;
+        if (d.length === 44) { return chaveDvOk(d) ? d : null; }
+        if (d.length === 50) { return d; }
+        if (d.length > 44) {
+            for (i = 0; i + 44 <= d.length; i++) {
+                s = d.substr(i, 44);
+                if (chaveDvOk(s)) { return s; }
+            }
+        }
+        return null;
+    }
+    // barras (Quagga2) e QR (jsQR) correm por frame num timer
+    function lerFrame() {
+        if (scanBusy || scanModo !== 'scan') { return; }
+        var cv = frameCanvas(1400);
+        if (!cv) { return; }
+        if (scanMotor === 'barra' && window.Quagga) {
+            scanBusy = true;
+            Quagga.decodeSingle({
+                src: cv.toDataURL('image/jpeg', 0.85),
+                numOfWorkers: 0, locate: true,
+                decoder: {readers: ['code_128_reader', 'i2of5_reader',
+                    'ean_reader', 'code_39_reader']}
+            }, function (res) {
+                scanBusy = false;
+                var code = res && res.codeResult && res.codeResult.code,
+                    d = chaveDoTexto(code);
+                if (d) { scanSucesso(d); }
+            });
+        } else if (scanMotor === 'qr' && window.jsQR) {
+            var img = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height),
+                q = jsQR(img.data, cv.width, cv.height,
+                         {inversionAttempts: 'dontInvert'});
+            if (q && q.data) {
+                var d2 = chaveDoTexto(q.data);
+                if (d2) { scanSucesso(d2); }
+            }
+        }
+    }
+    // OCR dos numeros impressos — Tesseract.js local (sem ir ao servidor)
+    function lerOcrAgora() {
+        if (scanBusy || !window.Tesseract) { return; }
+        var cv = frameCanvas(2000);
+        if (!cv) { return; }
+        scanBusy = true;
+        scanMsg.textContent = 'Lendo os números…';
+        Tesseract.recognize(cv, 'eng', {
+            workerPath: <?= json_encode(url('static/js/tesseract-worker.min.js')) ?>,
+            corePath: <?= json_encode(url('static/js/tesseract-core-simd.wasm.js')) ?>,
+            langPath: <?= json_encode(url('static/js')) ?>,
+            gzip: false,
+            tessedit_char_whitelist: '0123456789'
+        }).then(function (res) {
+            scanBusy = false;
+            var d = chaveDoTexto(res && res.data && res.data.text);
+            if (d) { scanSucesso(d); return; }
+            scanMsg.textContent =
+                'Não li a chave — aproxime e toque em Ler agora';
+        }).catch(function () {
+            scanBusy = false;
+            scanMsg.textContent = 'Falha no OCR — toque em Ler agora';
+        });
+    }
+    function setMotor(m) {
+        scanMotor = m;
+        if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+        scanLerBtn.hidden = (m !== 'ocr');
+        document.querySelectorAll('#arf-scanmodos button')
+            .forEach(function (b) {
+                b.classList.toggle('atv', b.dataset.modo === m);
+            });
+        if (m === 'barra') {
+            scanMsg.textContent =
+                'Aponte para o código de barras da chave';
+            scanTimer = setInterval(lerFrame, 350);
+        } else if (m === 'qr') {
+            scanMsg.textContent = 'Aponte para o QR Code da nota';
+            scanTimer = setInterval(lerFrame, 300);
+        } else {
+            scanMsg.textContent =
+                'Enquadre os números da chave e toque em Ler agora';
+            lerOcrAgora();
+        }
+    }
+    document.querySelectorAll('#arf-scanmodos button')
+        .forEach(function (b) {
+            b.addEventListener('click', function () {
+                setMotor(b.dataset.modo);
+            });
+        });
+    scanLerBtn.addEventListener('click', lerOcrAgora);
+    function abrirScan(fallback) {
+        if (!temCamera()) {
+            if (fallback) { fallback(); return; }
+            chaveBox.hidden = false;
+            chaveMsg.className = '';
+            chaveMsg.textContent =
+                'Câmera ao vivo indisponível neste acesso '
+                + '(precisa de HTTPS) — use a Foto da Chave.';
+            return;
+        }
+        scanModo = 'scan';
+        scanEl.classList.remove('foto');
+        scanEl.hidden = false;
+        scanMsg.textContent = 'Abrindo a câmera…';
+        navigator.mediaDevices.getUserMedia(
+                {video: {facingMode: 'environment',
+                         width: {ideal: 1920}}, audio: false})
+            .then(function (st) {
+                scanVid.srcObject = st;
+                setMotor('barra');
+            })
+            .catch(function () {
+                fecharScan();
+                if (fallback) { fallback(); return; }
+                chaveBox.hidden = false;
+                chaveMsg.textContent =
+                    'Não consegui abrir a câmera — use a '
+                    + 'Foto da Chave.';
+            });
+    }
+    document.getElementById('arf-scanbtn').addEventListener('click',
+        function () { abrirScan(null); });
+    document.getElementById('arf-scancancel').addEventListener('click',
+        fecharScan);
 
     function carregarCentros() {
         centros = []; centroCod = ''; centroNome = '';
         centroInp.value = '';
         centroInp.placeholder = 'carregando centros…';
         lista.hidden = true;
+        var key = 'arf-centros-' + baseSel.value;
         fetch(<?= json_encode(url('consulta-ccusto')) ?> +
                 '?ctx=ar&base=' + encodeURIComponent(baseSel.value))
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 centros = j.ok ? (j.linhas || []) : [];
+                if (centros.length) {
+                    try {
+                        localStorage.setItem(key, JSON.stringify(centros));
+                    } catch (e0) {}
+                }
                 centroInp.placeholder = centros.length
                     ? 'Digite nome ou código' : '(nenhum centro)';
             })
             .catch(function () {
-                centroInp.placeholder = 'erro ao carregar centros';
+                // sem rede: usa a lista guardada da ultima vez online
+                try {
+                    centros = JSON.parse(localStorage.getItem(key)) || [];
+                } catch (e1) { centros = []; }
+                centroInp.placeholder = centros.length
+                    ? 'Digite nome ou código (offline)'
+                    : 'erro ao carregar centros';
             });
     }
     baseSel.addEventListener('change', carregarCentros);
@@ -328,31 +728,40 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         boletos.length && add('🧾 ' + boletos.length +
             (boletos.length === 1 ? ' boleto' : ' boletos'));
         bolPdf && add('🧾📄 ' + bolPdf.name);
-        semBol.checked && add('🧾 sem boletos');
+        !boletos.length && !bolPdf && add('🧾 sem boletos');
         function add(t) {
             var d = document.createElement('div');
             d.textContent = t; arqs.append(d);
         }
     }
     document.getElementById('arf-add').addEventListener('click',
-        function () { inFotos.click(); });
+        function () {
+            if (!ehMobile() && temCamera()) {
+                abrirFoto(function (b) {
+                    fotos.push(b);
+                    renderThumbs(thumbs, fotos); renderArqs();
+                }, function () { inFotos.click(); });
+            } else {
+                inFotos.click();
+            }
+        });
     document.getElementById('arf-pdfbtn').addEventListener('click',
         function () { inPdf.click(); });
     document.getElementById('arf-bolbtn').addEventListener('click',
-        function () { inBol.click(); });
+        function () {
+            if (!ehMobile() && temCamera()) {
+                abrirFoto(function (b) {
+                    boletos.push(b);
+                    renderThumbs(thumbsBol, boletos); renderArqs();
+                }, function () { inBol.click(); });
+            } else {
+                inBol.click();
+            }
+        });
     document.getElementById('arf-bolpdfbtn').addEventListener('click',
         function () { inBolPdf.click(); });
     inBolPdf.addEventListener('change', function () {
         bolPdf = inBolPdf.files[0] || null; inBolPdf.value = '';
-        renderArqs();
-    });
-    semBol.addEventListener('change', function () {
-        document.getElementById('arf-bolbtn').disabled = semBol.checked;
-        document.getElementById('arf-bolpdfbtn').disabled = semBol.checked;
-        if (semBol.checked) {
-            boletos = []; bolPdf = null;
-            renderThumbs(thumbsBol, boletos);
-        }
         renderArqs();
     });
     // comprime a foto no aparelho (1600px JPEG) — upload bem mais rapido
@@ -409,9 +818,6 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         fotos = []; pdfFile = null; boletos = []; bolPdf = null;
         chaveFile = null; chaveOk = '';
         chaveBox.hidden = true;
-        semBol.checked = false;
-        document.getElementById('arf-bolbtn').disabled = false;
-        document.getElementById('arf-bolpdfbtn').disabled = false;
         centroCod = ''; centroNome = '';
         centroInp.value = ''; pedInp.value = '';
         msg.className = ''; msg.textContent = '';
@@ -423,21 +829,66 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         conf.hidden = true;
         voltar = true;
         btnSalvar.textContent = '← Voltar';
+        btnLocal.textContent = '← Voltar';
     });
 
+    // valida o formulario — usada pelos dois botoes de conclusao
+    function validar() {
+        msg.className = ''; msg.textContent = '';
+        var ped = parseInt(pedInp.value, 10) || 0;
+        if (!centroCod) { msg.className = 'erro';
+            msg.textContent = 'Selecione o Centro de Custo na lista.'; return 0; }
+        if (ped <= 0) { msg.className = 'erro';
+            msg.textContent = 'Informe o número do pedido.'; return 0; }
+        if (!fotos.length && !pdfFile) { msg.className = 'erro';
+            msg.textContent = 'Anexe ao menos uma foto ou PDF da nota.'; return 0; }
+        return ped;
+    }
+
+    // Concluir: guarda a captura no aparelho (IndexedDB) para transmitir
+    // depois pelo menu Scanner > Transmitir
+    btnLocal.addEventListener('click', function () {
+        if (voltar) {
+            location.href = <?= json_encode(url('menu')) ?>;
+            return;
+        }
+        var ped = validar();
+        if (!ped) { return; }
+        if (!window.ARLocal) {
+            msg.className = 'erro';
+            msg.textContent = 'Este navegador não permite guardar a nota '
+                + 'localmente — use "Concluir e Transmitir".';
+            return;
+        }
+        btnLocal.disabled = true;
+        ARLocal.add({
+            criadoEm: Date.now(),
+            base: baseSel.value, centro: centroCod,
+            centroNome: centroNome, pedido: ped,
+            chave: chaveOk, chaveFile: chaveFile,
+            fotos: fotos.slice(), pdfFile: pdfFile,
+            boletos: boletos.slice(), bolPdf: bolPdf
+        }).then(function (id) {
+            btnLocal.disabled = false;
+            msg.className = 'ok';
+            msg.textContent = '✔ Nota guardada no aparelho (#' + id + ').'
+                + '\nTransmita em Scanner → Transmitir.';
+            conf.hidden = false;
+        }).catch(function () {
+            btnLocal.disabled = false;
+            msg.className = 'erro';
+            msg.textContent = 'Não consegui guardar no aparelho — '
+                + 'use "Concluir e Transmitir".';
+        });
+    });
+
+    // Concluir e Transmitir: sobe para a fila msoft.AR_Temp agora
     btnSalvar.addEventListener('click', function () {
         if (voltar) {
             location.href = <?= json_encode(url('menu')) ?>;
             return;
         }
-        msg.className = ''; msg.textContent = '';
-        var ped = parseInt(pedInp.value, 10) || 0;
-        if (!centroCod) { msg.className = 'erro';
-            msg.textContent = 'Selecione o Centro de Custo na lista.'; return; }
-        if (ped <= 0) { msg.className = 'erro';
-            msg.textContent = 'Informe o número do pedido.'; return; }
-        if (!fotos.length && !pdfFile) { msg.className = 'erro';
-            msg.textContent = 'Anexe ao menos uma foto ou PDF da nota.'; return; }
+        if (!validar()) { return; }
         enviar(false);
     });
 
@@ -452,7 +903,7 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         if (pdfFile) { fd.append('pdf', pdfFile); }
         boletos.forEach(function (f) { fd.append('boletos[]', f, f.name || 'boleto.jpg'); });
         if (bolPdf) { fd.append('bolpdf', bolPdf); }
-        fd.append('sembol', semBol.checked ? '1' : '0');
+        fd.append('sembol', (!boletos.length && !bolPdf) ? '1' : '0');
         if (chaveFile) { fd.append('chaveFoto', chaveFile, 'chave.jpg'); }
         if (chaveOk) { fd.append('chave', chaveOk); }
         if (forcar) { fd.append('forcar', '1'); }
@@ -500,6 +951,14 @@ Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
         xhr.onerror = function () {
             btnSalvar.disabled = false;
             prog.hidden = true;
+            // sem conexao: oferece guardar no aparelho (Scanner > Transmitir)
+            if (!navigator.onLine && window.ARLocal &&
+                    confirm('Sem conexão com o servidor.\n\n'
+                        + 'Guardar a nota no aparelho para transmitir '
+                        + 'depois?')) {
+                btnLocal.click();
+                return;
+            }
             msg.className = 'erro';
             msg.textContent = 'Falha de rede no envio.';
         };

@@ -35,6 +35,7 @@ CREATE TABLE msoft.AR_Imp (
     Valor_Outras         decimal(15,2) NULL,
     Valor_ICMS           decimal(15,2) NULL,
     Valor_ST             decimal(15,2) NULL,
+    Valor_ISS            decimal(15,2) NULL,                   -- ISS retido (NFS-e)
     InfAdic              nvarchar(max) NULL,
     QtdItens             int           NOT NULL DEFAULT 0,
     QtdParc              int           NOT NULL DEFAULT 0,
