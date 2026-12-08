@@ -9,4 +9,6 @@ while IFS= read -r arquivo; do
     fi
 done < <(find app views public scripts -name '*.php' | sort)
 echo "Arquivos com erro: $erros"
+# Regenera o mapa de telas (docs/MAPA_TELAS.md) junto com a verificacao
+php scripts/gerar_mapa_telas.php || true
 exit "$erros"

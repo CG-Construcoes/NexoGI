@@ -1,12 +1,16 @@
 <?php
 declare(strict_types=1);
 
-/** BETA (2026-11-25): Registro de AR restrito ao ADMIN_EMAIL; demais usuarios
- *  recebem a tela vermelha de aviso. Chamar no inicio de TODAS as rotas do AR. */
+/** BETA (2026-11-25): Registro de AR restrito ao ADMIN_EMAIL + beta testers
+ *  abaixo; demais usuarios recebem a tela vermelha de aviso.
+ *  Chamar no inicio de TODAS as rotas do AR. */
+const RAR_BETA_EMAILS = ['fulano@cgconstrucoes.com'];
+
 function rar_beta_gate(): void
 {
+    $u = strtolower((string) ($_SESSION['usuario'] ?? ''));
     $adm = strtolower(trim((string) env('ADMIN_EMAIL')));
-    if ($adm !== '' && strtolower((string) ($_SESSION['usuario'] ?? '')) === $adm) {
+    if (($adm !== '' && $u === $adm) || in_array($u, RAR_BETA_EMAILS, true)) {
         return;
     }
     http_response_code(403);
@@ -245,6 +249,20 @@ function ar_chave_dv_ok(string $k): bool
     return $dv === (int) $k[43];
 }
 
+/** Chave pronta para consulta: NF-e 44 digitos exige modelo 55/65,
+ *  ano/mes (AAMM) com mes 01-12 e DV mod-11 — barra leituras de OCR
+ *  corrompidas antes de queimar chamada SEFAZ/meudanfe. NFS-e
+ *  nacional (50 digitos) passa so pelo tamanho (DV proprio). */
+function ar_chave_valida(string $k): bool
+{
+    if (strlen($k) === 50 && ctype_digit($k)) { return true; }
+    if (strlen($k) !== 44 || !ctype_digit($k)) { return false; }
+    $mm = (int) substr($k, 4, 2);
+    return $mm >= 1 && $mm <= 12
+        && in_array(substr($k, 20, 2), ['55', '65'], true)
+        && ar_chave_dv_ok($k);
+}
+
 /** Normaliza foto para o OCR: corrige rotacao EXIF e limita a largura.
  *  Devolve um arquivo temporario novo (ou o original se o gd nao leu). */
 function ar_prepara_imagem(string $src): string
@@ -265,8 +283,25 @@ function ar_prepara_imagem(string $src): string
     return $dst;
 }
 
+/** Realce para fotos escuras (DANFE fotografado): cinza + contraste
+ *  forte + brilho via GD. Devolve um arquivo temporario novo (ou o
+ *  original se o gd nao leu). */
+function ar_realca_imagem(string $src): string
+{
+    $img = @imagecreatefromstring((string) @file_get_contents($src));
+    if (!$img) { return $src; }
+    imagefilter($img, IMG_FILTER_GRAYSCALE);
+    imagefilter($img, IMG_FILTER_CONTRAST, -80);
+    imagefilter($img, IMG_FILTER_BRIGHTNESS, 40);
+    $dst = tempnam(sys_get_temp_dir(), 'nfenh_') . '.png';
+    imagepng($img, $dst);
+    imagedestroy($img);
+    return $dst;
+}
+
 /** OCR de imagem com tesseract; duas segmentacoes para cobrir a linha
- *  da chave impressa em bloco ou dispersa. */
+ *  da chave impressa em bloco ou dispersa. Se nada sair, repete na
+ *  versao realcada (foto escura do DANFE falha sem o realce). */
 function ar_texto_imagem(string $img): string
 {
     $prep = ar_prepara_imagem($img);
@@ -275,6 +310,17 @@ function ar_texto_imagem(string $img): string
     if (ar_extrair_chave($txt) === null) {
         $txt .= "\n" . (string) shell_exec(
             "tesseract $alvo stdout -l por --psm 11 2>/dev/null");
+    }
+    if (ar_extrair_chave($txt) === null) {
+        $enh = ar_realca_imagem($prep);
+        $al = escapeshellarg($enh);
+        $txt .= "\n" . (string) shell_exec(
+            "tesseract $al stdout -l por 2>/dev/null");
+        if (ar_extrair_chave($txt) === null) {
+            $txt .= "\n" . (string) shell_exec(
+                "tesseract $al stdout -l por --psm 11 2>/dev/null");
+        }
+        if ($enh !== $prep) { @unlink($enh); }
     }
     if ($prep !== $img) { @unlink($prep); }
     return $txt;
@@ -286,10 +332,12 @@ function ar_texto_pdf(string $pdf): string
 {
     $txt = (string) shell_exec(
         'pdftotext -layout ' . escapeshellarg($pdf) . ' - 2>/dev/null');
-    if (trim($txt) !== '') { return $txt; }
+    // pdftotext devolve \x0c (form feed) por pagina em pdf sem texto —
+    // o trim() padrao nao remove \x0c, entao testa com ele incluso
+    if (trim($txt, " \t\n\r\0\x0B\x0C") !== '') { return $txt; }
     $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfpdf_' . uniqid();
     @mkdir($dir);
-    shell_exec('pdftoppm -r 200 -png ' . escapeshellarg($pdf) . ' '
+    shell_exec('pdftoppm -r 300 -png ' . escapeshellarg($pdf) . ' '
         . escapeshellarg($dir . DIRECTORY_SEPARATOR . 'p') . ' 2>/dev/null');
     foreach (glob($dir . DIRECTORY_SEPARATOR . 'p-*.png') ?: [] as $pg) {
         $txt .= "\n" . ar_texto_imagem($pg);

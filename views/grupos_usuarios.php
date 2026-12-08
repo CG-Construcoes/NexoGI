@@ -34,7 +34,7 @@
 <?php if ($grupos): ?>
 <table class="tabela">
     <thead>
-        <tr><th>ID</th><th>Nome</th><th>Descricao</th><th>Telas</th><th>Membros</th></tr>
+        <tr><th>ID</th><th>Nome</th><th>Descricao</th><th>Telas</th><th>Membros</th><th>Centros</th></tr>
     </thead>
     <tbody>
         <?php foreach ($grupos as $g):
@@ -46,6 +46,7 @@
             <td><?= e($g['UsGrupo_Descricao'] ?? '') ?></td>
             <td><?= (int) $g['QtdeTelas'] ?></td>
             <td><?= (int) $g['QtdeMembros'] ?></td>
+            <td><?= isset($g['QtdeCentros']) ? ((int) $g['QtdeCentros'] ?: 'Todos') : '—' ?></td>
         </tr>
         <?php endforeach; ?>
     </tbody>
@@ -115,28 +116,100 @@
     </div>
 </form>
 
-<h3 style="margin-top:24px">Usuarios neste grupo</h3>
-<?php if ($membros): ?>
-<table class="tabela" style="max-width:760px">
-    <thead>
-        <tr><th>Nome</th><th>E-mail</th><th>Status</th></tr>
-    </thead>
-    <tbody>
-        <?php foreach ($membros as $m): ?>
-        <tr>
-            <td><?= e($m['Nome']) ?></td>
-            <td><?= e($m['Email']) ?></td>
-            <td><span class="badge badge-<?= e($m['Status']) ?>"><?= e($m['Status']) ?></span></td>
-        </tr>
-        <?php endforeach; ?>
-    </tbody>
-</table>
-<p class="vazio" style="margin-top:8px">A inclusao/remocao de usuarios e feita na tela
-    <a href="<?= url('usuarios') ?>">Usuarios</a>.</p>
+<h3 style="margin-top:24px">Centros de custo (obras) do grupo</h3>
+<?php if (!$centrosTab): ?>
+<p class="vazio">Recurso indisponivel — a tabela <code>msoft.UsuarioGrupoCentros</code>
+    ainda nao foi criada no banco.</p>
 <?php else: ?>
-<p class="vazio">Nenhum usuario neste grupo — atribua na tela
-    <a href="<?= url('usuarios') ?>">Usuarios</a>.</p>
+<p class="vazio" style="text-align:left">Sem nenhum centro marcado, o grupo tem acesso
+    a <b>TODOS</b> os centros de custo. Marque somente os centros que o grupo pode acessar
+    (ex.: grupo "Administrativo Mahay" → apenas os centros do Mahay).</p>
+<?php
+    $selSet = [];
+    foreach ($centrosSel as $c) {
+        $selSet[$c['Base'] . '|' . $c['Centro_Cod']] = true;
+    }
+?>
+<form method="post" action="<?= url('grupos-usuarios') ?>" style="max-width:820px">
+    <?= csrf_campo() ?>
+    <input type="hidden" name="acao" value="centros">
+    <input type="hidden" name="id" value="<?= (int) $grupoSel['UsGrupo_Id'] ?>">
+    <?php foreach (['CONV' => 'Consórcio', 'MGA' => 'MGA'] as $b => $rotulo):
+        $lista = $centrosDisp[$b] ?? []; ?>
+    <h4 style="margin:14px 0 6px"><?= $rotulo ?> — base <?= $b ?>
+        (<?= count($lista) ?> centros)</h4>
+    <?php if (!$lista): ?>
+        <p class="vazio" style="text-align:left">Base indisponivel.</p>
+        <?php continue; ?>
+    <?php endif; ?>
+    <div class="campo" style="margin-bottom:6px">
+        <input type="text" class="cc-filtro" data-base="<?= $b ?>"
+               placeholder="Filtrar por codigo, centro ou empresa...">
+        <button type="button" class="btn btn-secundario cc-todos"
+                data-base="<?= $b ?>" data-marca="1">Marcar visiveis</button>
+        <button type="button" class="btn btn-secundario cc-todos"
+                data-base="<?= $b ?>" data-marca="0">Desmarcar visiveis</button>
+    </div>
+    <div class="cc-lista" id="cc-<?= $b ?>"
+         style="max-height:260px;overflow-y:auto;border:1px solid #ddd;border-radius:6px;padding:8px">
+        <?php
+        $emp = null;
+        foreach ($lista as $c):
+            if ($c['empresa'] !== $emp):
+                $emp = $c['empresa']; ?>
+        <div class="cc-item cc-emp" data-texto="<?= e(mb_strtolower($emp)) ?>"
+             style="font-weight:600;margin:6px 0 2px"><?= e($emp) ?></div>
+            <?php endif;
+            $marcado = isset($selSet[$b . '|' . $c['cod']]); ?>
+        <label class="cc-item" style="display:block;margin-left:14px;font-weight:400"
+               data-texto="<?= e(mb_strtolower($c['cod'] . ' ' . $c['nome'] . ' ' . $emp)) ?>">
+            <input type="checkbox" name="centros[<?= $b ?>][]"
+                   value="<?= e($c['cod']) ?>" <?= $marcado ? 'checked' : '' ?>>
+            <?= e($c['cod']) ?> — <?= e($c['nome']) ?>
+        </label>
+        <?php endforeach; ?>
+    </div>
+    <?php endforeach; ?>
+    <div style="margin-top:10px">
+        <button type="submit" class="btn">Salvar centros de custo</button>
+    </div>
+</form>
 <?php endif; ?>
+
+<?php $membroIds = array_fill_keys(array_map('intval', array_column($membros, 'Id')), true); ?>
+<h3 style="margin-top:24px">Usuarios neste grupo</h3>
+<form method="post" action="<?= url('grupos-usuarios') ?>">
+    <?= csrf_campo() ?>
+    <input type="hidden" name="acao" value="membros">
+    <input type="hidden" name="id" value="<?= (int) $grupoSel['UsGrupo_Id'] ?>">
+    <div class="campo" style="margin-bottom:6px">
+        <input type="text" class="cc-filtro" data-base="membros"
+               placeholder="Filtrar por nome ou e-mail...">
+        <button type="button" class="btn btn-secundario cc-todos"
+                data-base="membros" data-marca="1">Marcar visiveis</button>
+        <button type="button" class="btn btn-secundario cc-todos"
+                data-base="membros" data-marca="0">Desmarcar visiveis</button>
+    </div>
+    <div class="cc-lista" id="cc-membros"
+         style="max-height:280px;overflow-y:auto;border:1px solid #ddd;border-radius:6px;padding:8px;max-width:760px">
+        <?php foreach ($usuariosDisp as $u): ?>
+        <label class="cc-item" style="display:block;font-weight:400"
+               data-texto="<?= e(mb_strtolower($u['Nome'] . ' ' . $u['Email'])) ?>">
+            <input type="checkbox" name="membros[]" value="<?= (int) $u['Id'] ?>"
+                   <?= isset($membroIds[(int) $u['Id']]) ? 'checked' : '' ?>>
+            <?= e($u['Nome']) ?> <small style="color:#888">(<?= e($u['Email']) ?>)</small>
+            <span class="badge badge-<?= e($u['Status']) ?>"><?= e($u['Status']) ?></span>
+            <?= $u['Admin'] ? '<span class="badge badge-ativo">admin</span>' : '' ?>
+        </label>
+        <?php endforeach; ?>
+    </div>
+    <div style="margin-top:10px">
+        <button type="submit" class="btn">Salvar membros</button>
+    </div>
+</form>
+<p class="vazio" style="margin-top:8px;text-align:left">Admin tem acesso total
+    independente dos grupos. Esta mesma atribuicao tambem pode ser feita na tela
+    <a href="<?= url('usuarios') ?>">Usuarios</a>.</p>
 <?php endif; ?>
 
 <!-- ===================== MENU DE CONTEXTO (botao direito) ===================== -->
@@ -209,6 +282,28 @@ function permSub(headChk) {
     document.addEventListener('click', function () { menu.hidden = true; });
     document.addEventListener('contextmenu', function (ev) {
         if (!ev.target.closest || !ev.target.closest('.fc-grupo-row')) menu.hidden = true;
+    });
+    // filtro de centros de custo por base
+    document.querySelectorAll('.cc-filtro').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+            var q = inp.value.trim().toLowerCase();
+            var lista = document.getElementById('cc-' + inp.dataset.base);
+            lista.querySelectorAll('.cc-item').forEach(function (el) {
+                el.style.display = !q || (el.dataset.texto || '').indexOf(q) !== -1
+                    ? 'block' : 'none';
+            });
+        });
+    });
+    document.querySelectorAll('.cc-todos').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var marca = btn.dataset.marca === '1';
+            var lista = document.getElementById('cc-' + btn.dataset.base);
+            lista.querySelectorAll('.cc-item').forEach(function (el) {
+                if (el.style.display === 'none') return;
+                var chk = el.querySelector('input[type=checkbox]');
+                if (chk) chk.checked = marca;
+            });
+        });
     });
 })();
 </script>

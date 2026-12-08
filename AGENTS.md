@@ -84,8 +84,6 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
 - SQL sempre com parametros (`?`); nunca concatenar entrada do usuario
 - Senhas: coluna `msoft.Usuarios.SenhaHashPHP` (`password_hash`). A coluna `SenhaHash` (scrypt) e do Python
 - Depois de mudar codigo: `bash scripts/verificar_sintaxe.sh` e rodar o backup para o Drive
-- PR: antes de abrir, registrar no CHANGELOG.md o resumo do que mudou desde o
-  PR anterior (uma secao por PR, mais recente no topo) — e o historico do produto
 
 ## Fluxo Git (2026-10-14)
 - Repositorio local = `H:\Meu Drive\Msoft-PHP` (o git pull/commit/push roda aqui;
@@ -1177,3 +1175,34 @@ quando `$sec['id'] === 'despesas'`.
 - `git rm --cached storage/emails.log` recomendado (tokens expirados
   commitados no first commit; arquivo segue rastreado apesar do gitignore).
 - `gh` CLI nao autenticado; trabalho nao commitado desde 2f6f71c.
+
+## Grupo "Em Desenvolvimento" — telas beta so do misrain (2026-12-04)
+- Grupo em MODULES com `'beta' => true`: fica invisivel para quem nao esta em
+  `BETA_EMAILS` (`app/auth.php`: hoje so `misrain@cgconstrucoes.com`) —
+  `usuario_beta()` / `exigir_beta()` (403 para os demais). Menu lateral e cards
+  da home renderizam o grupo em vermelho via `.nav-grupo.beta` / `.card-beta`
+  (fim do style.css). Busca de telas ($walkTelas) respeita a mesma regra.
+- Telas (todas somente SELECT, `dev_*` em app/ + views/dev_*):
+  `dev-insumos` (Consulta de Insumos + ficha/sub-insumos), `dev-plano` (Plano
+  de Suprimento: orcado x solicitado por insumo — `Projeto_ItemOrcPlanIns` x
+  `Projeto_ItemOrcPlan` vs `Solicitacao_de_Compra_Itens`; drill p/ itens de
+  orcamento), `dev-avaliacao` (abas Avaliados/Pendentes/Por fornecedor;
+  `Documento_de_Entrada_Avaliacao` + catalogo `AR_ItensAvaliacao`, nota em
+  `Ent_PontuacaoAvaliacao`), `dev-comparativo` (matriz insumo x fornecedor da
+  coleta, menor preco em verde — `Coleta_de_Preco_Insumos` e VIEW!),
+  `dev-tabelas` (17 dominios genericos via `DEV_TABELAS`), `dev-precos`
+  (historico de entradas por credor — `Documento_de_Entrada_Item`).
+- **PEGADINHA char(6)**: `Cre_Cod` (e outros codigos char, ex. Centro_Cod)
+  guarda zeros a esquerda ('019931'). `Cre_Cod = 19931` (int) NAO casa; usar
+  sempre o codigo como string com `str_pad($cod, 6, '0', STR_PAD_LEFT)`.
+- Para promover uma tela dev a definitiva: tirar `'beta'` do item, remover
+  `exigir_beta()` do case e registrar o slug em `$ROTAS_TELA` (permissao por
+  grupo normal).
+
+## Mapa de telas gerado (2026-12-04)
+- `php scripts/gerar_mapa_telas.php` gera `docs/MAPA_TELAS.md`: para cada rota
+  (case do index.php) mostra linha, gate (exigir_*/beta), view, funcoes app/*
+  chamadas e tabelas/procs referenciadas; indice por grupo de menu + secao de
+  inconsistencias (case sem menu, menu sem case, ROTAS_TELA orfas, pronto=false).
+- NAO editar docs/MAPA_TELAS.md a mao — roda junto do verificar_sintaxe.sh.
+  E a fonte canonica para "onde esta a tela X" e "quais tabelas a tela Y toca".

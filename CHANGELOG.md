@@ -6,6 +6,71 @@ anterior antes de abrir o próximo.
 
 ---
 
+## PR #32 — 2026-12-04 (captura offline + Transmitir, endurecimento da chave, fila self-service, log meudanfe)
+
+**Registrar N.F.** (`/registrar-nf`)
+- 2 botões: **✔ Concluir** (guarda a nota no aparelho — IndexedDB, fotos como
+  Blob) e **⇪ Concluir e Transmitir** (envio imediato)
+- Botão **⌨ Digitar Chave** — aceita colar formatado, valida localmente,
+  prioridade sobre o OCR da foto
+- Sem internet no envio: oferece guardar no aparelho automaticamente
+- Lista de centros de custo cacheada em `localStorage` por base (funciona offline)
+
+**Scanner → Transmitir** (`/ar-transmitir`, nova tela)
+- Lista as notas guardadas **no aparelho** com aviso "arquivos temporários
+  digitalizados sem internet"; transmite individual ou em lote
+- **Apaga do celular só após confirmação `ok` do servidor**; duplicidade
+  pede confirmação e reenvia; falhas ficam vermelhas até concluir
+- Banner offline + botão desabilitado sem conexão (eventos online/offline)
+- `public/static/js/ar_local.js` — wrapper IndexedDB + `montarFd()` compartilhado
+
+**PWA / offline**
+- `sw.js` v2: precache das 9 libs do scanner + `/registrar-nf` e
+  `/ar-transmitir` em network-first com fallback ao cache — a tela abre
+  no almoxarifado sem rede (instalável como app pelo manifest)
+- Libs do scanner versionadas em `public/static/js/` (quagga, jsQR,
+  tesseract, ZXing, eng.traineddata)
+
+**Validação de chave endurecida** (`ar_chave_valida`)
+- 44 dígitos: mês 01–12 + modelo 55/65 + DV; 50 dígitos (NFS-e) aceita —
+  destravou chave de 50 que era descartada na captura
+- Aplicada no POST da captura, no `af_importar` (falha cedo, sem queimar
+  SEFAZ/meudanfe) e no scanner JS
+- `af_importar`: chave ausente/inválida → zera a gravada e reescaneia a NF
+  anexada (`af_processar`) antes de falhar
+
+**Fila `/ar-fila` — operador resolve sem sair da tela**
+- **anexar** (coluna XML): upload manual do XML → grava + reimporta na hora
+  (`ar-temp-xml`); fallback para quando SEFAZ não libera
+- **↻**: retry da importação — `af_importar($id, $forcar=true)`
+- **✎** (coluna Chave): edita a chave na linha, valida cliente+servidor,
+  limpa o erro (`ar-temp-chave`)
+- Clique na linha abre `/registro-ar-incluir?temp=<id>` pré-preenchida;
+  botão **← Voltar** (history.back com fallback ao menu)
+
+**Inclusão do AR**
+- `?temp=<id>`: busca o registro, preenche Base/Centro/Pedido e roda o
+  `carregarReg` — divergências exibidas automaticamente
+- `af_get` devolve `temXml`/`temImp` (não refaz conversão/importação)
+- Grid "Itens do Documento": pedido informado e **não encontrado** → grid
+  vazio (flag `pedFalhou`) em vez de mostrar a NF inteira; aviso vermelho
+  "Não foram encontrados itens compatíveis entre pedido e nota fiscal..."
+- `app/registro_ar_gravar.php` — port da gravação do AR a partir dos
+  traces do ERP (documento, itens série 2100, parcelas, `Sped_CHV_NFE`,
+  `CHV_NFE_CV`) — em teste
+
+**meudanfe**
+- `meudanfe_baixar($chave, $ctx)`: log de uso em `msoft.AR_Meudanfe_Log`
+  (centro, pedido, usuário, chave, operação `get`/`add`, resultado) —
+  INSERT protegido, nunca quebra o fluxo; `scripts/criar_ar_meudanfe_log.sql`
+- Chave da API renovada no `.env` (conta com créditos — `add` custa R$0,03)
+
+**Infra**
+- `scripts/backup_para_drive.ps1`: `/MIR` → `/E` — o backup **nunca mais
+  apaga** nada no Drive (incidente de 03/12 que removeu traces/)
+
+---
+
 ## PR #31 — 2026-12-02 (desempenho da importação + Acompanhamento sempre atualizado)
 
 **Importação de NF (desempenho)**

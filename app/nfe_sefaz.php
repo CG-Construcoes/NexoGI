@@ -314,3 +314,102 @@ function sefaz_baixar_pela_chave(string $chave): array
     return ['xml' => null, 'emp' => null, 'tipo' => null,
             'msg' => 'Chave deve ter 44 dígitos (NF-e) ou 50 (NFS-e nacional).'];
 }
+
+/* ---------- meudanfe (API v2 — fallback quando a SEFAZ nao libera) ---------- */
+
+function meudanfe_req(string $method, string $path): array
+{
+    $ch = curl_init('https://api.meudanfe.com.br/v2/fd/' . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_HTTPHEADER => ['accept: application/json',
+            'Api-Key: ' . trim((string) env('MEUDANFE_APIKEY'))],
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    return [$code, is_string($body) ? $body : ''];
+}
+
+/** Registra uma chamada da API do meudanfe em msoft.AR_Meudanfe_Log
+ *  (auditoria de saldo/descontos). Falha de log nunca quebra o fluxo —
+ *  se a tabela ainda nao existir, ignora silenciosamente. */
+function meudanfe_log(string $chave, array $ctx, string $op,
+                      string $res): void
+{
+    try {
+        execute('INSERT INTO msoft.AR_Meudanfe_Log
+            (Centro_Cod, Pedido, Usuario, NF_Chave, Operacao, Resultado)
+            VALUES (?, ?, ?, ?, ?, ?)',
+            [(string) ($ctx['centro'] ?? ''),
+             (int) ($ctx['pedido'] ?? 0),
+             (string) ($_SESSION['usuario'] ?? 'cli'),
+             $chave, $op, $res]);
+    } catch (Throwable) {
+    }
+}
+
+/** Busca o XML da NF-e no meudanfe pela chave (API v2, sem certificado).
+ *  Fallback para quando a SEFAZ nao libera (nota fora do prazo de
+ *  manifestacao, etc). Precisa de MEUDANFE_APIKEY no .env (Area do
+ *  Cliente do meudanfe > API/Integracao — cadastro gratuito; a busca
+ *  de chave nova e o unico servico pago, centavos por consulta).
+ *  $ctx = ['centro','pedido'] — alimenta o log de uso da API.
+ *  Devolve ['xml','msg']. */
+function meudanfe_baixar(string $chave, array $ctx = []): array
+{
+    $chave = preg_replace('/\D/', '', $chave);
+    if (strlen($chave) !== 44) {
+        return ['xml' => null, 'msg' => 'meudanfe atende só NF-e (44 dígitos).'];
+    }
+    if (trim((string) env('MEUDANFE_APIKEY')) === '') {
+        return ['xml' => null, 'msg' => 'meudanfe sem Api-Key configurada.'];
+    }
+    $op = 'get';
+    $fim = function (?string $xml, string $msg, string $res)
+            use ($chave, $ctx, &$op): array {
+        meudanfe_log($chave, $ctx, $op, $res);
+        return ['xml' => $xml, 'msg' => $msg];
+    };
+    // 1) XML direto: nota ja pesquisada fica gratis na conta ("Minhas NFs")
+    [$code, $body] = meudanfe_req('GET', 'get/xml/' . $chave);
+    if ($code === 401 || $code === 403) {
+        return $fim(null, 'meudanfe: Api-Key inválida.', 'apikey_invalida');
+    }
+    $j = json_decode($body, true);
+    $xml = is_array($j) ? (string) ($j['data'] ?? '') : '';
+    if (str_starts_with(ltrim($xml), '<')) {
+        return $fim($xml, 'ok', 'xml');
+    }
+    // 2) nao estava na conta: dispara a busca e repete ate o XML liberar
+    $op = 'add';
+    for ($i = 0; $i < 6; $i++) {
+        [$code, $body] = meudanfe_req('PUT', 'add/' . $chave);
+        if ($code === 401 || $code === 403) {
+            return $fim(null, 'meudanfe: Api-Key inválida.', 'apikey_invalida');
+        }
+        if ($code === 402) {
+            return $fim(null, 'meudanfe: sem créditos na conta '
+                . '(a busca por chave custa R$ 0,03).', 'sem_creditos');
+        }
+        $j = json_decode($body, true);
+        $st = strtoupper((string) (is_array($j) ? ($j['status'] ?? '') : ''));
+        if ($st === 'NOT_FOUND') {
+            return $fim(null, 'meudanfe: NF-e não localizada na Receita.',
+                'nao_encontrada');
+        }
+        if ($code === 200 || $st === 'OK') {
+            sleep(2);
+            [, $b] = meudanfe_req('GET', 'get/xml/' . $chave);
+            $jj = json_decode($b, true);
+            $xml = is_array($jj) ? (string) ($jj['data'] ?? '') : '';
+            if (str_starts_with(ltrim($xml), '<')) {
+                return $fim($xml, 'ok', 'xml');
+            }
+        }
+        sleep(3);
+    }
+    return $fim(null, 'meudanfe: XML não retornado.', 'xml_nao_retornado');
+}

@@ -59,7 +59,7 @@ function af_excluir(int $id): int
 /** Lista os envios do mobile para o pedido (botao Carregar da inclusao). */
 function af_listar(string $base, string $centro, int $pedido): array
 {
-    return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ErroImp,
+    return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ErroImp, t.Campos,
             CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
             CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
             CASE WHEN ai.AR_Imp_Id IS NULL THEN 0 ELSE 1 END temImp,
@@ -145,8 +145,12 @@ function af_get(int $id): ?array
             CONVERT(varchar(19), CriadoEm, 120) CriadoEm,
             CONVERT(varchar(19), ImportadoEm, 120) ImportadoEm, QtdDiv,
             ErroImp,
-            CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf
-        FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
+            CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
+            CASE WHEN NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
+            CASE WHEN EXISTS (SELECT 1 FROM msoft.AR_Imp ai
+                    WHERE ai.AR_Temp_Id = t.AR_Temp_Id)
+                THEN 1 ELSE 0 END temImp
+        FROM msoft.AR_Temp t WHERE AR_Temp_Id = ?', [$id]);
     if (!$r) { return null; }
     $r = $r[0];
     $r['NF_Xml'] = $r['NF_Xml'] === null ? null : af_blob_str($r['NF_Xml']);
@@ -242,6 +246,19 @@ function af_chave_da_foto(string $foto): ?string
         if (ar_extrair_chave($txt) !== null) { break; }
         $txt .= "\n" . (string) shell_exec(
             "tesseract $alvo stdout $op 2>/dev/null");
+    }
+    if (ar_extrair_chave($txt) === null) {
+        // foto escura: repete as tentativas na versao realcada
+        $enh = ar_realca_imagem($prep);
+        $al = escapeshellarg($enh);
+        $txt .= "\n" . (string) shell_exec("tesseract $al stdout -l por 2>/dev/null");
+        foreach (['--psm 11 -l por',
+                  '--psm 6 -c tessedit_char_whitelist=0123456789'] as $op) {
+            if (ar_extrair_chave($txt) !== null) { break; }
+            $txt .= "\n" . (string) shell_exec(
+                "tesseract $al stdout $op 2>/dev/null");
+        }
+        if ($enh !== $prep) { @unlink($enh); }
     }
     if ($prep !== $foto) { @unlink($prep); }
     return ar_extrair_chave($txt);
@@ -351,22 +368,35 @@ function af_xml_chave(string $xml): ?string
  *  com os certificados A1, faz o parse, grava AR_Imp* e calcula as
  *  divergencias Pedido x NF no servidor. Devolve ['ok','etapa','chave',
  *  'div','erro']. */
-function af_importar(int $id): array
+function af_importar(int $id, bool $forcar = false): array
 {
     $reg = af_get($id);
     if (!$reg) {
         return ['ok' => false, 'etapa' => 'registro',
                 'erro' => 'Registro não encontrado.'];
     }
-    if (trim((string) ($reg['ErroImp'] ?? '')) !== '') {
-        return ['ok' => false, 'etapa' => 'erro',
-                'erro' => $reg['ErroImp']];
+    $erroAnt = trim((string) ($reg['ErroImp'] ?? ''));
+    if ($erroAnt !== '') {
+        if (!$forcar) {
+            // erro persistido: o lote nao reprocessa — so retry explicito
+            return ['ok' => false, 'etapa' => 'erro',
+                    'erro' => $erroAnt];
+        }
+        execute('UPDATE msoft.AR_Temp SET ErroImp = NULL
+            WHERE AR_Temp_Id = ?', [$id]);
     }
-    // 1) garante a chave: se so houver o pacote de fotos, gera o PDF
-    //    pesquisavel e extrai os 44/50 digitos
+    // 1) garante a chave: ausente OU invalida (mes/modelo/DV), tenta
+    //    resgatar escaneando a NF anexada — OCR do close-up da chave e
+    //    texto do PDF pesquisavel das paginas (af_processar)
     $chave = preg_replace('/\D/', '', (string) ($reg['NF_Chave'] ?? ''));
-    if ($chave === '' && $reg['temPdf']) {
+    if (!ar_chave_valida($chave) && $reg['temPdf']) {
+        if ($chave !== '') {
+            // chave gravada corrompida: zera p/ o scanner tentar de novo
+            execute('UPDATE msoft.AR_Temp SET NF_Chave = NULL
+                WHERE AR_Temp_Id = ?', [$id]);
+        }
         $chave = (string) af_processar($id);
+        if (!ar_chave_valida($chave)) { $chave = ''; }
     }
     $xml = (string) ($reg['NF_Xml'] ?? '');
     $falha = static function (string $etapa, string $erro,
@@ -376,21 +406,37 @@ function af_importar(int $id): array
         return ['ok' => false, 'etapa' => $etapa, 'chave' => $ch,
                 'erro' => $erro];
     };
-    if (strlen($chave) !== 44 && strlen($chave) !== 50 && $xml === '') {
+    if (!ar_chave_valida($chave) && $xml === '') {
         execute('UPDATE msoft.AR_Temp SET ImportadoEm = NULL, QtdDiv = NULL
             WHERE AR_Temp_Id = ?', [$id]);
-        return $falha('chave', 'Chave não identificada.');
+        return $falha('chave', $chave === ''
+            ? 'Chave não identificada.'
+            : 'Chave inválida (mês/modelo/dígito não conferem) — recapture '
+                . 'a foto da chave.');
     }
     // 2) baixa o XML se ainda nao existir (anexado manualmente conta)
     if ($xml === '') {
         $r = sefaz_baixar_pela_chave($chave);
+        $msgMd = '';
+        if (!$r['xml']) {
+            // fallback: meudanfe busca pela chave sem certificado —
+            // cobre notas fora do prazo de manifestacao da SEFAZ
+            $md = meudanfe_baixar($chave, [
+                'centro' => (string) ($reg['Centro_Cod'] ?? ''),
+                'pedido' => (int) ($reg['Pedido_CentroNumero'] ?? 0)]);
+            if ($md['xml']) {
+                $r = $md;
+            } else {
+                $msgMd = ' ' . $md['msg'];
+            }
+        }
         if (!$r['xml']) {
             $erro = $r['msg'] !== '' ? $r['msg'] : 'XML não localizado.';
             if (preg_match('/fora de prazo|632/i', $erro)) {
                 $erro = 'A nota fiscal está fora do prazo de consulta '
                     . 'online.';
             }
-            return $falha('xml', $erro, $chave);
+            return $falha('xml', $erro . $msgMd, $chave);
         }
         $xml = $r['xml'];
         af_xml_atualizar($id, $xml);
@@ -516,9 +562,48 @@ function af_xml_parse(string $xml): array
     if ($toma) {
         $cab['dest_doc'] = $tx($toma, 'CNPJ') ?: $tx($toma, 'CPF');
     }
-    $cab['vNF'] = (float) (($one('//*[local-name()="vLiq"]')
+    // valor bruto do servico (o ERP grava Ent_DocValor bruto e abate o
+    // ISS retido no titulo): vServ/vServPrest/ValorServicos antes de vLiq
+    $cab['vNF'] = (float) (($one('//*[local-name()="vServ"]')
         ?->textContent ?? '') ?: ($one('//*[local-name()="vServPrest"]')
+        ?->textContent ?? '') ?: ($one('//*[local-name()="ValorServicos"]')
+        ?->textContent ?? '') ?: ($one('//*[local-name()="vLiq"]')
+        ?->textContent ?? '') ?: ($one('//*[local-name()="ValorLiquidoNfse"]')
         ?->textContent ?? 0));
+    // ISS retido: padrao nacional (tpRetISSQN: 2=tomador/3=intermediario)
+    // e ABRASF (IssRetido: S/1=sim). So vira Valor_ISS quando retido.
+    $retido = null;
+    $n = $xp->query('.//*[local-name()="tpRetISSQN"]', $nfse);
+    if ($n && $n->length) {
+        $retido = in_array(trim($n->item(0)->textContent), ['2', '3'], true);
+    } else {
+        $n = $xp->query('.//*[local-name()="IssRetido" or local-name()="ISSRetido" or local-name()="issRetido"]', $nfse);
+        $v = $n && $n->length ? strtoupper(trim($n->item(0)->textContent)) : '';
+        if (in_array($v, ['S', 'SIM', 'TRUE', '1'], true)) { $retido = true; }
+        elseif (in_array($v, ['N', 'NAO', 'FALSE', '0'], true)) { $retido = false; }
+    }
+    $issV = 0.0;
+    $issRetTag = false;
+    foreach (['vISSRet', 'vISSRetido', 'ValorIssRetido', 'vISSQNRet',
+              'vISS', 'vISSQN', 'ValorIss', 'valorISS'] as $tg) {
+        $n = $xp->query('.//*[local-name()="' . $tg . '"]', $nfse);
+        if ($n && $n->length && (float) $n->item(0)->textContent > 0) {
+            $issV = (float) $n->item(0)->textContent;
+            $issRetTag = str_contains($tg, 'Ret');
+            break;
+        }
+    }
+    $cab['vISS'] = ($issV > 0 && ($retido === true || ($retido === null && $issRetTag)))
+        ? $issV : 0.0;
+    // municipio de prestacao (para o credor do doc OE do ISS)
+    foreach (['xLocPrestacao', 'cLocPrestacao', 'cLocIncid', 'xLocIncid',
+              'xLocEmi', 'cLocEmi', 'codigoMunicipio', 'Municipio', 'cMun'] as $tg) {
+        $n = $xp->query('.//*[local-name()="' . $tg . '"]', $nfse);
+        if ($n && $n->length && trim($n->item(0)->textContent) !== '') {
+            $cab['mun_cod'] = trim($n->item(0)->textContent);
+            break;
+        }
+    }
     return ['tipo' => 'nfse', 'cab' => $cab,
             'itens' => $itens, 'parcs' => $parcs, 'divs' => []];
 }
@@ -624,16 +709,16 @@ function af_imp_gravar(int $id, array $imp): void
         (AR_Temp_Id, Tipo, NF_Chave, Doc_Numero, Doc_Serie, Doc_Data,
          NatOp, Emit_Doc, Emit_Nome, Dest_Doc, UF, Municipio_Cod,
          Valor_NF, Valor_IPI, Valor_Desc, Valor_Outras, Valor_ICMS,
-         Valor_ST, InfAdic, QtdItens, QtdParc, QtdDiv,
+         Valor_ST, Valor_ISS, InfAdic, QtdItens, QtdParc, QtdDiv,
          Ped_Fornecedor, Ped_Valor, Usuario)
         OUTPUT INSERTED.AR_Imp_Id AS id
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?)',
+                ?, ?, ?, ?, ?, ?, ?)',
         [$id, $imp['tipo'], $cab['chave'], $cab['numero'], $cab['serie'],
          $cab['data'], $cab['natop'], $cab['emit_doc'], $cab['emit_nome'],
          $cab['dest_doc'], $cab['uf'], $cab['mun_cod'],
          $cab['vNF'], $cab['vIPI'], $cab['vDesc'], $cab['vOutro'],
-         $cab['vICMS'], $cab['vST'], $cab['infAdic'],
+         $cab['vICMS'], $cab['vST'], $cab['vISS'] ?? null, $cab['infAdic'],
          count($imp['itens']), count($imp['parcs']), count($imp['divs']),
          $cab['ped_forn'] ?? null, $cab['ped_total'] ?? null,
          (string) ($_SESSION['usuario'] ?? '')]);
@@ -670,7 +755,7 @@ function af_imp_get(int $tempId): ?array
     $imp = query('SELECT AR_Imp_Id, Tipo, NF_Chave, Doc_Numero, Doc_Serie,
             CONVERT(varchar(19), Doc_Data, 120) Doc_Data, NatOp, Emit_Doc,
             Emit_Nome, Dest_Doc, UF, Municipio_Cod, Valor_NF, Valor_IPI,
-            Valor_Desc, Valor_Outras, Valor_ICMS, Valor_ST, InfAdic,
+            Valor_Desc, Valor_Outras, Valor_ICMS, Valor_ST, Valor_ISS, InfAdic,
             QtdItens, QtdParc, QtdDiv, Ped_Fornecedor, Ped_Valor
         FROM msoft.AR_Imp WHERE AR_Temp_Id = ?', [$tempId]);
     if (!$imp) { return null; }

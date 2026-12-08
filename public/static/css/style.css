@@ -3223,3 +3223,51 @@ body.dark .flw-tab tr.flw-sel td { background: #1e2f52; }
 .flw-c.w-num input { width: 70px; }
 body.dark .flw-filtro2 { background: #171e2e; }
 body.dark .flw-c input, body.dark .flw-c select { background: #1b2333; }
+
+/* ---------- Grupo "Em Desenvolvimento" (beta, vermelho) ---------- */
+.nav-grupo.beta .nav-grupo-titulo { color: #f87171; }
+.nav-grupo.beta .nav-grupo-titulo:hover { color: #fecaca; background: rgba(220,38,38,.12); }
+.nav-grupo.beta .nav-grupo-icone { color: #ef4444; }
+.nav-grupo.beta .nav-subitem { color: #fca5a5; }
+.nav-grupo.beta .nav-subitem:hover { color: #fff; background: rgba(220,38,38,.22); }
+.nav-grupo.beta .nav-subitem.ativo { color: #fff; background: rgba(220,38,38,.28); box-shadow: inset 3px 0 0 #ef4444; font-weight: 600; }
+
+.card-modulo.card-beta { border: 1px solid #ef4444; }
+.card-modulo.card-beta .card-nome span:first-child { color: #dc2626; }
+.card-modulo.card-beta .card-subgrupo-titulo { color: #b91c1c; }
+.card-beta a.card-subitem { color: #dc2626; }
+.card-beta a.card-subitem:hover { background: #fef2f2; color: #b91c1c; }
+
+/* ---------- Telas dev-* ---------- */
+.dev-aviso {
+    background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+    font-size: 12px; font-weight: 600; border-radius: 8px;
+    padding: 7px 12px; margin: 0 0 12px;
+}
+body.dark .dev-aviso { background: rgba(220,38,38,.12); border-color: rgba(220,38,38,.4); color: #fca5a5; }
+
+.dev-flag { display: inline-block; min-width: 16px; text-align: center; font-size: 10px;
+    font-weight: 700; border-radius: 4px; padding: 1px 4px; }
+.dev-flag.s { background: #dcfce7; color: #15803d; }
+.dev-flag.n { background: #f1f5f9; color: #94a3b8; }
+body.dark .dev-flag.s { background: rgba(22,163,74,.2); color: #86efac; }
+body.dark .dev-flag.n { background: rgba(148,163,184,.15); color: #64748b; }
+
+.dev-matriz td.preco { text-align: right; font-variant-numeric: tabular-nums; }
+.dev-matriz td.preco-min { background: #dcfce7; font-weight: 700; color: #15803d; }
+body.dark .dev-matriz td.preco-min { background: rgba(22,163,74,.18); color: #86efac; }
+.dev-matriz tr.linha-total td { font-weight: 700; border-top: 2px solid #94a3b8; }
+.dev-matriz td.sem-cot { color: #cbd5e1; text-align: center; }
+
+.dev-detalhe { border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.dev-detalhe .dev-detalhe-tit { font-weight: 700; font-size: 13px; margin-bottom: 10px; }
+.dev-detalhe-grid { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 12px; }
+.dev-detalhe-grid > div { min-width: 150px; }
+.dev-detalhe-grid span { display: block; color: #64748b; font-size: 10px; text-transform: uppercase; letter-spacing: .03em; }
+
+.dev-resumo { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+.dev-resumo-card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 16px; min-width: 130px; }
+.dev-resumo-card .v { font-size: 17px; font-weight: 700; }
+.dev-resumo-card .l { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+
+.dev-nota { font-size: 11px; color: #64748b; margin: 8px 0 0; }

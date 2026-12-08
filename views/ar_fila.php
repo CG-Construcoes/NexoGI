@@ -23,7 +23,25 @@
     border-radius:5px;background:#fff;color:#dc2626;font-weight:700;
     cursor:pointer;line-height:1}
 .fla button.del:hover {background:#dc2626;color:#fff}
+.fla button.reimp {width:24px;height:22px;padding:0;margin-left:6px;
+    border:1px solid #1d4ed8;border-radius:5px;background:#fff;
+    color:#1d4ed8;font-weight:700;cursor:pointer;line-height:1;
+    vertical-align:middle}
+.fla button.reimp:hover {background:#1d4ed8;color:#fff}
+.fla button.xmlup {padding:1px 8px;border:1px solid #1d4ed8;
+    border-radius:5px;background:#fff;color:#1d4ed8;font-size:11px;
+    font-weight:700;cursor:pointer}
+.fla button.xmlup:hover {background:#1d4ed8;color:#fff}
+.fla button.ched {width:22px;height:20px;padding:0;margin-left:5px;
+    border:1px solid #64748b;border-radius:4px;background:#fff;
+    color:#33475c;font-weight:700;cursor:pointer;line-height:1;
+    vertical-align:middle;font-size:11px}
+.fla button.ched:hover {background:#33475c;color:#fff}
 .fla .chave {font-family:monospace;font-size:11px}
+.fla tbody tr[data-id] {cursor:pointer}
+.fla tbody tr[data-id]:hover td {background:#eef4fc}
+.fla tbody tr[data-id]:hover.errf td {background:#fef08a}
+.fla tbody tr[data-id]:hover.div td {background:#fde8e8}
 .fla .vazio {color:#94a3b8;text-align:center;padding:18px}
 </style>
 
@@ -37,6 +55,8 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
 (linhas divergentes ficam em vermelho).</p>
 
 <div class="acoes">
+    <a href="#" class="btn btn-secundario" id="fl-voltar"
+        style="text-decoration:none;display:inline-flex;align-items:center">&#8592; Voltar</a>
     <button type="button" class="imp" id="fl-importar">&#9193; Importar Dados</button>
     <div class="pbar" id="fl-pbar" hidden><div class="pfill" id="fl-pfill"></div></div>
     <span class="pmsg" id="fl-pmsg"></span>
@@ -69,7 +89,8 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         : ($importado && $div > 0 ? ' class="div"' : '');
     $stCls = $erro !== '' || ($importado && $div > 0) ? 'st st-err' : 'st';
 ?>
-    <tr data-id="<?= (int) $r['AR_Temp_Id'] ?>" data-need="<?= $need ?>"<?= $cls ?>>
+    <tr data-id="<?= (int) $r['AR_Temp_Id'] ?>" data-need="<?= $need ?>"<?= $cls ?>
+        title="Clique para abrir na inclusão de AR">
         <td><?= (int) $r['AR_Temp_Id'] ?></td>
         <td><?= e($r['Base']) ?></td>
         <td><?= e($r['Centro_Cod']) ?> — <?= e($r['Centro_Nome'] ?? '') ?></td>
@@ -79,13 +100,22 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
             ? number_format((float) $r['Ped_Valor'], 2, ',', '.') : '—' ?></td>
         <td><?= e($r['CriadoEm']) ?></td>
         <td><?= e($r['Usuario'] ?? '') ?></td>
-        <td class="chave"><?= e($r['NF_Chave'] ?? '—') ?></td>
+        <td class="chave"><span class="chavev"><?= e($r['NF_Chave'] ?? '—')
+            ?></span><button type="button" class="ched"
+            title="Digitar ou corrigir a chave de acesso">&#9998;</button></td>
         <td><?php if ($r['temPdf']): ?>
             <a href="<?= url('ar-temp-pdf') ?>?id=<?= (int) $r['AR_Temp_Id'] ?>"
                target="_blank">ver</a>
             <?php else: ?>—<?php endif; ?></td>
-        <td><?= $r['temXml'] ? '&#10004;' : '—' ?></td>
-        <td class="<?= $stCls ?>"><?= e($st) ?></td>
+        <td class="xmlcel"><?= $r['temXml'] ? '&#10004;'
+            : '<button type="button" class="xmlup" data-id="'
+                . (int) $r['AR_Temp_Id'] . '" title="Anexar o XML baixado '
+                . 'manualmente (portal da NF-e, meudanfe)">anexar</button>'
+        ?></td>
+        <td class="<?= $stCls ?>"><?= e($st) ?><?php if ($erro !== ''): ?>
+            <button type="button" class="reimp"
+                title="Tentar importar novamente">&#8635;</button>
+        <?php endif; ?></td>
         <td><button type="button" class="del" data-del="<?= (int) $r['AR_Temp_Id'] ?>"
             title="Excluir este registro da fila">&#10005;</button></td>
     </tr>
@@ -94,12 +124,16 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
 <?php endif; ?>
 <?php endforeach; ?>
 </tbody></table>
+<input type="file" id="fl-xmlfile" accept=".xml,text/xml" hidden>
 </fieldset>
 </div>
 
 <script>
 (function () {
     var urlImp = <?= json_encode(url('ar-temp-importar')) ?>,
+        urlXml = <?= json_encode(url('ar-temp-xml')) ?>,
+        urlChave = <?= json_encode(url('ar-temp-chave')) ?>,
+        urlInc = <?= json_encode(url('registro-ar-incluir')) ?>,
         btn = document.getElementById('fl-importar'),
         pbar = document.getElementById('fl-pbar'),
         pfill = document.getElementById('fl-pfill'),
@@ -107,6 +141,18 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         ultimosErros = [],
         NCOLS = 13,
         urlDel = <?= json_encode(url('ar-temp-excluir')) ?>;
+
+    // voltar a tela anterior; se a fila foi aberta direto, vai ao menu
+    document.getElementById('fl-voltar').addEventListener('click',
+        function (e) {
+            e.preventDefault();
+            if (document.referrer
+                    && document.referrer.indexOf(location.origin) === 0) {
+                history.back();
+            } else {
+                location.href = <?= json_encode(url('menu')) ?>;
+            }
+        });
 
     // excluir registro da fila (nota + dados importados)
     document.querySelectorAll('#fl-linhas button.del').forEach(function (b) {
@@ -133,6 +179,41 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         });
     });
 
+    // anexar XML baixado manualmente (portal NF-e / meudanfe) — anexa e
+    // ja reimporta o registro com ele
+    var xmlFile = document.getElementById('fl-xmlfile'), xmlId = 0;
+    document.querySelectorAll('#fl-linhas .xmlup').forEach(function (b) {
+        b.addEventListener('click', function () {
+            xmlId = b.dataset.id;
+            xmlFile.value = '';
+            xmlFile.click();
+        });
+    });
+    xmlFile.addEventListener('change', function () {
+        if (!xmlFile.files.length || !xmlId) { return; }
+        var tr = document.querySelector(
+                '#fl-linhas tr[data-id="' + xmlId + '"]'),
+            st = tr && tr.querySelector('.st'),
+            fd = new FormData();
+        fd.append('id', xmlId);
+        fd.append('xml', xmlFile.files[0]);
+        if (st) { st.className = 'st st-run'; st.textContent = '⟳ Importando…'; }
+        fetch(urlXml, {method: 'POST', body: fd})
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (!tr) { return; }
+                if (j.ok) {
+                    tr.querySelector('.xmlcel').innerHTML = '&#10004;';
+                }
+                aplicaImport(tr, j);
+            })
+            .catch(function () {
+                if (tr) {
+                    falhaImp(tr, 'Falha de comunicação com o servidor');
+                }
+            });
+    });
+
     // Linha de detalhe do erro logo abaixo da nota (ou atualiza a que ja
     // existir). Some com '✖' curto no status + detalhe na linha inteira.
     function detErro(tr, texto) {
@@ -153,6 +234,138 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         var nxt = tr.nextElementSibling;
         if (nxt && nxt.className === 'errdet') { nxt.remove(); }
     }
+
+    function novoReimp() {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'reimp';
+        b.title = 'Tentar importar novamente';
+        b.textContent = '↻';
+        return b;
+    }
+    function falhaImp(tr, motivo) {
+        tr.dataset.need = '0';
+        tr.className = 'errf';
+        var st = tr.querySelector('.st');
+        st.className = 'st st-err';
+        st.textContent = '✖ Erro ';
+        st.appendChild(novoReimp());
+        detErro(tr, '✖ ' + String(motivo).split(' | ').join('\n✖ '));
+    }
+    // aplica o resultado do pipeline (lote, anexo XML ou retry) na linha;
+    // devolve 'ok' | 'div' | 'err' p/ os contadores do lote
+    function aplicaImport(tr, j) {
+        var st = tr.querySelector('.st');
+        if (!j.ok) {
+            falhaImp(tr, j.erro || 'Falha na importação');
+            return 'err';
+        }
+        tr.dataset.need = '0';
+        tr.className = '';
+        limpaDet(tr);
+        if (j.chave) { tr.querySelector('.chavev').textContent = j.chave; }
+        if (j.forn) { tr.cells[4].textContent = j.forn; }
+        if (j.vlr !== null && j.vlr !== undefined) {
+            tr.cells[5].textContent = Number(j.vlr).toLocaleString('pt-BR',
+                {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+        if (j.div > 0) {
+            tr.className = 'div';
+            st.className = 'st st-err';
+            st.textContent = '⚠ ' + j.div + ' divergência(s)';
+            return 'div';
+        }
+        st.className = 'st st-ok';
+        st.textContent = '✔ Importado';
+        return 'ok';
+    }
+    // digitacao da chave na fila: mesma validacao do leitor (44 com
+    // mes/modelo/DV; 50 para NFS-e) antes de gravar no registro
+    function chaveDigOk(d) {
+        if (d.length === 50) { return true; }
+        if (d.length !== 44) { return false; }
+        var mm = parseInt(d.substr(4, 2), 10);
+        if (mm < 1 || mm > 12) { return false; }
+        var mod = d.substr(20, 2);
+        if (mod !== '55' && mod !== '65') { return false; }
+        var soma = 0, peso = 2, i;
+        for (i = 42; i >= 0; i--) {
+            soma += parseInt(d[i], 10) * peso;
+            peso = peso === 9 ? 2 : peso + 1;
+        }
+        var dv = 11 - (soma % 11);
+        if (dv >= 10) { dv = 0; }
+        return dv === parseInt(d[43], 10);
+    }
+
+    // acoes por linha delegadas no tbody (cobre botoes criados
+    // dinamicamente apos uma falha no lote):
+    //   ↻ retry — reimporta o registro
+    //   ✎ chave — digita/corrige a chave manualmente
+    document.getElementById('fl-linhas').addEventListener('click',
+        function (e) {
+            // clique na nota (fora de botoes/links): abre a tela de
+            // inclusao de AR ja preenchida com este registro
+            var trNav = e.target.closest('tr[data-id]');
+            if (trNav && !e.target.closest('button,a,input,select')) {
+                location.href = urlInc + '?temp=' + trNav.dataset.id;
+                return;
+            }
+            var bc = e.target.closest('.ched');
+            if (bc) {
+                var trc = bc.closest('tr'),
+                    atual = trc.querySelector('.chavev').textContent.trim(),
+                    t = prompt('Digite a chave de acesso da nota fiscal '
+                        + '(44 dígitos — NF-e, ou 50 — NFS-e):',
+                        atual === '—' ? '' : atual);
+                if (t === null) { return; }
+                var d = t.replace(/\D/g, '');
+                if (!chaveDigOk(d)) {
+                    alert('Chave inválida — confira os dígitos '
+                        + '(mês, modelo 55/65 e dígito verificador).');
+                    return;
+                }
+                var fdc = new FormData();
+                fdc.append('id', trc.dataset.id);
+                fdc.append('chave', d);
+                fetch(urlChave, {method: 'POST', body: fdc})
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        if (!j.ok) {
+                            alert(j.erro || 'Falha ao gravar a chave.');
+                            return;
+                        }
+                        trc.querySelector('.chavev').textContent = j.chave;
+                        // chave corrigida: limpa o estado de erro — a
+                        // linha volta para o lote (ou o retry ↻)
+                        trc.dataset.need = '1';
+                        trc.className = '';
+                        limpaDet(trc);
+                        var stc = trc.querySelector('.st');
+                        stc.className = 'st';
+                        stc.textContent = 'Chave identificada';
+                    })
+                    .catch(function () {
+                        alert('Falha de comunicação com o servidor.');
+                    });
+                return;
+            }
+            var b = e.target.closest('.reimp');
+            if (!b) { return; }
+            var tr = b.closest('tr'),
+                st = tr.querySelector('.st'),
+                fd = new FormData();
+            st.className = 'st st-run';
+            st.textContent = '⟳ Importando…';
+            limpaDet(tr);
+            fd.append('id', tr.dataset.id);
+            fetch(urlImp, {method: 'POST', body: fd})
+                .then(function (r) { return r.json(); })
+                .then(function (j) { aplicaImport(tr, j); })
+                .catch(function () {
+                    falhaImp(tr, 'Falha de comunicação com o servidor');
+                });
+        });
 
     btn.addEventListener('click', function () {
         var linhas = Array.prototype.slice.call(
@@ -204,8 +417,7 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
                 return;
             }
             var tr = linhas[i++],
-                st = tr.querySelector('.st'),
-                celChave = tr.querySelector('.chave');
+                st = tr.querySelector('.st');
             st.className = 'st st-run';
             st.textContent = '⟳ Importando…';
             limpaDet(tr);
@@ -216,50 +428,20 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
             fetch(urlImp, {method: 'POST', body: fd})
                 .then(function (r) { return r.json(); })
                 .then(function (j) {
-                    if (j.ok) {
-                        tr.dataset.need = '0';
-                        if (j.chave) { celChave.textContent = j.chave; }
-                        if (j.forn) {
-                            tr.cells[4].textContent = j.forn;
-                        }
-                        if (j.vlr !== null && j.vlr !== undefined) {
-                            tr.cells[5].textContent =
-                                Number(j.vlr).toLocaleString('pt-BR',
-                                    {minimumFractionDigits: 2,
-                                     maximumFractionDigits: 2});
-                        }
-                        if (j.div > 0) {
-                            tr.className = 'div';
-                            st.className = 'st st-err';
-                            st.textContent = '⚠ ' + j.div + ' divergência(s)';
-                            dv++;
-                        } else {
-                            st.className = 'st st-ok';
-                            st.textContent = '✔ Importado';
-                        }
-                        ok++;
-                    } else {
-                        var motivo = j.erro || 'Falha na importação';
-                        tr.dataset.need = '0';
-                        tr.className = 'errf';
-                        st.className = 'st st-err';
-                        st.textContent = '✖ Erro';
-                        detErro(tr, '✖ ' + motivo.split(' | ')
-                            .join('\n✖ '));
+                    var r = aplicaImport(tr, j);
+                    if (r !== 'err') { ok++; }
+                    if (r === 'div') { dv++; }
+                    if (r === 'err') {
                         err++;
                         ultimosErros.push({id: tr.dataset.id,
                             base: tr.cells[1].textContent,
                             centro: tr.cells[2].textContent,
                             pedido: tr.cells[3].textContent,
-                            motivo: motivo});
+                            motivo: j.erro || 'Falha na importação'});
                     }
                 })
                 .catch(function () {
-                    tr.dataset.need = '0';
-                    tr.className = 'errf';
-                    st.className = 'st st-err';
-                    st.textContent = '✖ Falha ao importar';
-                    detErro(tr, '✖ Falha de comunicação com o servidor');
+                    falhaImp(tr, 'Falha de comunicação com o servidor');
                     err++;
                     ultimosErros.push({id: tr.dataset.id,
                         base: tr.cells[1].textContent,
