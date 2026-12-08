@@ -3,7 +3,7 @@
  * (registrar-nf, ar-transmitir) vao a rede primeiro e, sem conexao,
  * caem no cache — o operador consegue capturar notas offline e
  * transmitir quando a internet voltar. Demais paginas: so rede. */
-const CACHE = 'msoft-v2';
+const CACHE = 'msoft-v9';
 const OFFLINE_PAGES = ['/registrar-nf', '/ar-transmitir'];
 const PRE = [
     '/static/css/style.css',

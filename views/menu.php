@@ -7,8 +7,12 @@
 <?php endif; ?>
 <div class="grid-modulos">
     <?php foreach (MODULES as $g):
-        if ($g['nome'] === 'Configuracoes') continue; ?>
-    <div class="card-modulo <?= $g['itens'] ? 'card-expansivel' : 'desativado' ?>">
+        if ($g['nome'] === 'Configuracoes') continue;
+        if (!empty($g['beta']) && !usuario_beta()) continue;
+        $podeItem = !empty($g['beta'])
+            ? fn(string $s): bool => usuario_beta()
+            : fn(string $s): bool => usuario_pode($s); ?>
+    <div class="card-modulo <?= $g['itens'] ? 'card-expansivel' : 'desativado' ?><?= !empty($g['beta']) ? ' card-beta' : '' ?>">
         <div class="card-topo">
             <div class="card-icone"><?= icone_svg($g['nome'], 44) ?></div>
             <div class="card-nome">
@@ -27,7 +31,7 @@
                 <?php foreach ($g['itens'] as $item):
                     if (isset($item['itens'])):
                         $subsVisiveis = array_values(array_filter($item['itens'],
-                            fn($s) => usuario_pode($s['slug'])));
+                            fn($s) => $podeItem($s['slug'])));
                         if (!$subsVisiveis) { continue; } ?>
                     <div class="card-subgrupo">
                         <span class="card-subgrupo-titulo">
@@ -44,7 +48,7 @@
                         </div>
                     </div>
                     <?php else:
-                        if (!usuario_pode($item['slug'])) continue;
+                        if (!$podeItem($item['slug'])) continue;
                         $tip = $item['pronto'] ? ($item['title'] ?? '') : 'Em breve'; ?>
                     <a href="<?= $item['pronto'] ? url($item['slug']) : '#' ?>"
                        class="card-subitem <?= $item['pronto'] ? '' : 'desativado' ?>"

@@ -13,25 +13,39 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $ROTAS_TELA = [
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
-    'ar-digital' => 'ar-digital',
-    'registrar-nf' => 'ar-digital',
-    'ar-foto' => 'ar-digital',
-    'ar-transmitir' => 'ar-digital',
-    'ar-foto-salvar' => 'ar-digital',
-    'ar-chave-ler' => 'ar-digital',
-    'ar-temp' => 'ar-digital',
-    'ar-temp-reg' => 'ar-digital',
-    'ar-temp-pdf' => 'ar-digital',
-    'ar-temp-xml' => 'ar-digital',
-    'ar-temp-converter' => 'ar-digital',
+    'ar-digital' => 'registrar-nf',
+    'registrar-nf' => 'registrar-nf',
+    'ar-foto' => 'registrar-nf',
+    'ar-transmitir' => 'registrar-nf',
+    'ar-foto-salvar' => 'registrar-nf',
+    'ar-chave-ler' => 'registrar-nf',
+    'ar-temp' => 'registro-ar',
+    'ar-temp-reg' => 'registro-ar',
+    'ar-temp-pdf' => 'ar-fila',
+    'ar-temp-xml' => 'ar-fila',
+    'ar-temp-converter' => 'registro-ar',
     'ar-temp-importar' => 'ar-fila',
     'ar-temp-excluir' => 'ar-fila',
-    'ar-temp-xml' => 'ar-fila',
     'ar-temp-chave' => 'ar-fila',
     'ar-imp-reg' => 'registro-ar',
     'ar-incluir-gravar' => 'registro-ar',
-    'ar-temp-limpar' => 'ar-digital',
+    'ar-temp-limpar' => 'registro-ar',
     'ar-fila' => 'ar-fila',
+    'dev-kanban' => 'dev-kanban',
+    'dev-card-get' => 'dev-kanban',
+    'dev-card-criar' => 'dev-kanban',
+    'dev-card-salvar' => 'dev-kanban',
+    'dev-card-mover' => 'dev-kanban',
+    'dev-card-ordenar' => 'dev-kanban',
+    'dev-card-excluir' => 'dev-kanban',
+    'dev-anexo-add' => 'dev-kanban',
+    'dev-anexo' => 'dev-kanban',
+    'dev-anexo-del' => 'dev-kanban',
+    'dev-evento-add' => 'dev-kanban',
+    'dev-evolucao' => 'dev-evolucao',
+    'dev-semana-nota' => 'dev-evolucao',
+    'dev-apresentacao' => 'dev-apresentacao',
+    'dev-pptx' => 'dev-apresentacao',
     'followup-pedidos' => 'followup-pedidos',
     'pedidos' => 'followup-pedidos',
     'pedidos/imprimir' => 'followup-pedidos',
@@ -45,11 +59,11 @@ $ROTAS_TELA = [
     'fluxo-caixa-grupos' => 'fluxo-caixa-grupos',
     'fluxo-caixa-grupos/relatorio' => 'fluxo-caixa-grupos',
     'fluxo-caixa-aportes' => 'fluxo-caixa-aportes',
-    'acompanhamentofinanceiro' => 'fluxo-caixa',
-    'fluxo-caixa' => 'fluxo-caixa',
-    'fluxo-caixa/imprimir' => 'fluxo-caixa',
-    'fluxo-caixa/resumo' => 'fluxo-caixa',
-    'fluxo-caixa/pdf' => 'fluxo-caixa',
+    'acompanhamentofinanceiro' => 'acompanhamentofinanceiro',
+    'fluxo-caixa' => 'acompanhamentofinanceiro',
+    'fluxo-caixa/imprimir' => 'acompanhamentofinanceiro',
+    'fluxo-caixa/resumo' => 'acompanhamentofinanceiro',
+    'fluxo-caixa/pdf' => 'acompanhamentofinanceiro',
     'matriz-prioridades' => 'matriz-prioridades',
     'followup-solicitacoes' => 'followup-solicitacoes',
     'medicoes' => 'medicoes',
@@ -142,16 +156,19 @@ switch ($rota) {
         break;
 
     case 'configuracoes':
+        exigir_login();
+        redirecionar(isset($_GET['usuario']) ? 'usuarios?usuario=' . (int) $_GET['usuario'] : 'usuarios');
+        break;
     case 'usuarios':
         exigir_admin();
         if ($metodo === 'POST' && ($_POST['acao'] ?? '') === 'criar_usuario') {
             if (!csrf_valido()) {
                 definir_aviso(['tipo' => 'erro', 'html' => 'Sessao expirada. Tente novamente.']);
-                redirecionar('configuracoes');
+                redirecionar('usuarios');
             }
             $res = criar_usuario_sistema($_POST);
             definir_aviso($res);
-            $dest = !empty($res['id']) ? 'configuracoes?usuario=' . (int) $res['id'] : 'configuracoes';
+            $dest = !empty($res['id']) ? 'usuarios?usuario=' . (int) $res['id'] : 'usuarios';
             redirecionar($dest);
         }
         $usuarioSel = isset($_GET['usuario']) ? usuario_get((int) $_GET['usuario']) : null;
@@ -183,6 +200,23 @@ switch ($rota) {
                     definir_aviso(['tipo' => 'ok', 'html' =>
                         "Permissoes do grupo atualizadas ($n tela(s))."]);
                     $destino = 'grupos-usuarios?permissoes=' . $id;
+                } elseif ($acao === 'centros') {
+                    $lista = [];
+                    foreach ((array) ($_POST['centros'] ?? []) as $b => $cs) {
+                        foreach ((array) $cs as $c) {
+                            $lista[] = ['base' => $b, 'centro' => $c];
+                        }
+                    }
+                    $n = ug_salvar_centros($id, $lista);
+                    definir_aviso(['tipo' => 'ok', 'html' => $n > 0
+                        ? "Grupo restrito a $n centro(s) de custo."
+                        : 'Grupo liberado para TODOS os centros de custo.']);
+                    $destino = 'grupos-usuarios?permissoes=' . $id;
+                } elseif ($acao === 'membros') {
+                    $n = ug_definir_membros($id, (array) ($_POST['membros'] ?? []));
+                    definir_aviso(['tipo' => 'ok', 'html' =>
+                        "Membros do grupo atualizados ($n usuario(s))."]);
+                    $destino = 'grupos-usuarios?permissoes=' . $id;
                 } else {
                     $d = ug_validar($_POST);
                     if ($acao === 'editar') {
@@ -209,7 +243,12 @@ switch ($rota) {
             'grupos' => ug_listar(), 'edicao' => $edicao, 'grupoSel' => $grupoSel,
             'telasGrp' => telas_disponiveis_agrupadas(),
             'permGrupo' => $grupoSel ? ug_telas((int) $grupoSel['UsGrupo_Id']) : [],
-            'membros' => $grupoSel ? ug_membros((int) $grupoSel['UsGrupo_Id']) : []]);
+            'centrosTab' => ug_tabela_centros(),
+            'centrosSel' => $grupoSel ? ug_centros((int) $grupoSel['UsGrupo_Id']) : [],
+            'centrosDisp' => $grupoSel && ug_tabela_centros()
+                ? ug_centros_disponiveis() : [],
+            'membros' => $grupoSel ? ug_membros((int) $grupoSel['UsGrupo_Id']) : [],
+            'usuariosDisp' => $grupoSel ? ug_usuarios_disponiveis() : []]);
         break;
 
     case 'funcoes':
@@ -1565,6 +1604,14 @@ switch ($rota) {
                     $linhas[] = $r;
                 }
             }
+            $perm = centros_permitidos();
+            if ($perm !== null) {
+                $linhas = array_values(array_filter($linhas,
+                    static function ($r) use ($perm) {
+                        return in_array($r['Centro_CodC'],
+                            $perm[$r['base']] ?? [], true);
+                    }));
+            }
             echo json_encode(['ok' => true, 'linhas' => $linhas],
                 JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (Throwable $t) {
@@ -1812,11 +1859,9 @@ switch ($rota) {
         exit;
 
     case 'ar-transmitir':
-        // Notas concluidas no aparelho (IndexedDB) aguardando envio —
-        // o usuario transmite e o servidor confirma; so entao o JS apaga.
+        // Filas locais agora ficam na faixa amarela do proprio registrar-nf
         exigir_login();
-        rar_beta_gate();
-        render('ar_transmitir', ['titulo' => 'Transmitir Notas'], 'base');
+        redirecionar('registrar-nf');
         exit;
 
     case 'ar-fila':
@@ -1867,6 +1912,10 @@ switch ($rota) {
             if ($base === '' || $centro === '' || $pedido <= 0) {
                 throw new InvalidArgumentException(
                     'Informe base, centro de custo e número do pedido.');
+            }
+            if (!usuario_centro_ok($base, $centro)) {
+                throw new InvalidArgumentException(
+                    'Seu usuário não tem acesso a este centro de custo.');
             }
             // Envio leve: fotos (+pdf anexado) vao num ZIP para NF_Pdf;
             // PDF pesquisavel e chave sao gerados depois, no "Carregar"
@@ -2698,6 +2747,335 @@ switch ($rota) {
             'dados' => $dados, 'erro' => $erro]);
         break;
 
+    /* ---- Telas "Em Desenvolvimento" (beta: ver auth.php exigir_beta) ---- */
+
+    case 'dev-insumos':
+        exigir_beta();
+        $base = dev_base();
+        $f = dev_insumos_filtros();
+        $insumo = (int) ($_GET['insumo'] ?? 0);
+        $detalhe = $insumo > 0 ? dev_insumo_detalhe($base, $insumo) : null;
+        render('dev_insumos', [
+            'titulo' => 'Consulta de Insumos - Tela em desenvolvimento',
+            'active' => 'dev-insumos', 'base' => $base, 'f' => $f,
+            'unidades' => dev_insumos_unidades($base),
+            'linhas' => $detalhe ? [] : dev_insumos_listar($base, $f),
+            'detalhe' => $detalhe,
+            'subs' => $detalhe ? dev_insumo_subs($base, $insumo) : [],
+        ]);
+        break;
+
+    case 'dev-plano':
+        exigir_beta();
+        $base = dev_base();
+        $f = [
+            'projeto'  => (int) ($_GET['projeto'] ?? 0),
+            'espec'    => trim((string) ($_GET['espec'] ?? '')),
+            'classe'   => trim((string) ($_GET['classe'] ?? '')),
+            'grupo'    => trim((string) ($_GET['grupo'] ?? '')),
+            'caract'   => trim((string) ($_GET['caract'] ?? '')),
+            'sodsaldo' => isset($_GET['sodsaldo']) || count($_GET) === 0,
+        ];
+        $projeto = $f['projeto'];
+        $insumo = (int) ($_GET['insumo'] ?? 0);
+        $projetos = dev_plano_projetos($base);
+        $projNome = '';
+        foreach ($projetos as $pr) {
+            if ((int) $pr['Proj_Cod'] === $projeto) { $projNome = $pr['Proj_Nome']; }
+        }
+        $itens = ($insumo > 0 && $projeto > 0) ? dev_plano_itens($base, $projeto, $insumo) : null;
+        render('dev_plano', [
+            'titulo' => 'Plano de Suprimento - Tela em desenvolvimento',
+            'active' => 'dev-plano', 'base' => $base, 'f' => $f,
+            'projeto' => $projeto, 'insumo' => $insumo, 'projNome' => $projNome,
+            'projetos' => $projetos, 'itens' => $itens,
+            'linhas' => $itens === null ? dev_plano_resumo($base, $f) : [],
+        ]);
+        break;
+
+    case 'dev-avaliacao':
+        exigir_beta();
+        $base = dev_base();
+        $f = dev_aval_filtros();
+        $docs = $pendentes = $ranking = [];
+        if ($f['aba'] === 'avaliadas') {
+            foreach (dev_aval_lista($base, $f) as $r) {
+                $en = (int) $r['Ent_Numero'];
+                if (!isset($docs[$en])) { $docs[$en] = $r; $docs[$en]['itens'] = []; }
+                $docs[$en]['itens'][] = $r;
+            }
+        } elseif ($f['aba'] === 'pendentes') {
+            $pendentes = dev_aval_pendentes($base, $f);
+        } else {
+            $ranking = dev_aval_ranking($base, $f);
+        }
+        render('dev_avaliacao', [
+            'titulo' => 'Avaliação de Fornecedores - Tela em desenvolvimento',
+            'active' => 'dev-avaliacao', 'base' => $base, 'f' => $f,
+            'docs' => $docs, 'pendentes' => $pendentes, 'ranking' => $ranking,
+        ]);
+        break;
+
+    case 'dev-comparativo':
+        exigir_beta();
+        $base = dev_base();
+        $n = (int) ($_GET['n'] ?? 0);
+        $f = [
+            'numero' => $n,
+            'di'     => dev_data((string) ($_GET['di'] ?? '')),
+            'df'     => dev_data((string) ($_GET['df'] ?? '')),
+            'forn'   => trim((string) ($_GET['forn'] ?? '')),
+            'espec'  => trim((string) ($_GET['espec'] ?? '')),
+            'concl'  => in_array($_GET['concl'] ?? '', ['S', 'N'], true) ? (string) $_GET['concl'] : '',
+        ];
+        $cab = null; $forns = $itens = $totais = $coletas = [];
+        if ($n > 0) {
+            $m = dev_comp_matriz($base, $n);
+            $cab = $m['cab']; $forns = $m['forns']; $itens = $m['itens']; $totais = $m['totais'];
+        } else {
+            $coletas = dev_comp_buscar($base, $f);
+        }
+        render('dev_comparativo', [
+            'titulo' => 'Comparativo de Preços da Coleta - Tela em desenvolvimento',
+            'active' => 'dev-comparativo', 'base' => $base, 'n' => $n, 'f' => $f,
+            'cab' => $cab, 'forns' => $forns, 'itens' => $itens,
+            'totais' => $totais, 'coletas' => $coletas,
+        ]);
+        break;
+
+    case 'dev-tabelas':
+        exigir_beta();
+        $base = dev_base();
+        $tabela = (string) ($_GET['t'] ?? '');
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $linhas = isset(DEV_TABELAS[$tabela])
+            ? dev_tabela_filtrar(dev_tabela_linhas($base, $tabela), $q) : null;
+        render('dev_tabelas', [
+            'titulo' => 'Tabelas Gerais - Tela em desenvolvimento',
+            'active' => 'dev-tabelas', 'base' => $base,
+            'tabela' => $tabela, 'q' => $q, 'linhas' => $linhas,
+        ]);
+        break;
+
+    case 'dev-precos':
+        exigir_beta();
+        $base = dev_base();
+        $forn = trim((string) ($_GET['forn'] ?? ''));
+        $cre = trim((string) ($_GET['cre'] ?? ''));   // Cre_Cod e char(6)
+        $f = [
+            'cre'    => $cre,
+            'di'     => dev_data((string) ($_GET['di'] ?? '')),
+            'df'     => dev_data((string) ($_GET['df'] ?? '')),
+            'espec'  => trim((string) ($_GET['espec'] ?? '')),
+            'centro' => trim((string) ($_GET['centro'] ?? '')),
+        ];
+        $forns = []; $credor = null; $linhas = []; $resumo = [];
+        if ($cre === '' && $forn !== '') {
+            $forns = dev_precos_fornecedores($base, $forn);
+            if (count($forns) === 1) { $cre = trim((string) $forns[0]['Cre_Cod']); $f['cre'] = $cre; }
+        }
+        if ($cre !== '') {
+            $credor = dev_precos_credor($base, $cre);
+            $linhas = dev_precos_lista($base, $f);
+            foreach ($linhas as $l) {
+                $k = $l['Insumo_CodC'];
+                if (!isset($resumo[$k])) {
+                    $resumo[$k] = ['codc' => $k, 'espec' => $l['Especificacao'],
+                        'unid' => $l['EntItem_Unidade'], 'n' => 0, 'soma' => 0.0,
+                        'ultima' => $l['Ent_DataEntrada'], 'ultPr' => $l['EntItem_PrecoUnitario'],
+                        'min' => null, 'max' => null];
+                }
+                $pu = (float) $l['EntItem_PrecoUnitario'];
+                $r = &$resumo[$k];
+                $r['n']++;
+                $r['soma'] += $pu;
+                $r['min'] = $r['min'] === null ? $pu : min($r['min'], $pu);
+                $r['max'] = $r['max'] === null ? $pu : max($r['max'], $pu);
+                $r['avg'] = $r['soma'] / $r['n'];
+                unset($r);
+            }
+        }
+        render('dev_precos', [
+            'titulo' => 'Histórico de Preços por Fornecedor - Tela em desenvolvimento',
+            'active' => 'dev-precos', 'base' => $base, 'forn' => $forn, 'cre' => $cre,
+            'f' => $f, 'forns' => $forns, 'credor' => $credor,
+            'linhas' => $linhas, 'resumo' => $resumo,
+        ]);
+        break;
+
+    /* ---- Kanban de desenvolvimento (msoft.Dev_*, permissao por grupo) ---- */
+
+    case 'dev-kanban':
+        exigir_login();
+        render('dev_kanban', [
+            'titulo' => 'Desenvolvimento — Kanban',
+            'active' => 'dev-kanban',
+            'dadosJs' => [
+                'colunas' => DEVK_COLUNAS,
+                'tipos'   => DEVK_TIPOS,
+                'cards'   => devk_listar(),
+                'urls'    => [
+                    'get'      => url('dev-card-get'),
+                    'criar'    => url('dev-card-criar'),
+                    'salvar'   => url('dev-card-salvar'),
+                    'mover'    => url('dev-card-mover'),
+                    'excluir'  => url('dev-card-excluir'),
+                    'anexo'    => url('dev-anexo'),
+                    'anexoAdd' => url('dev-anexo-add'),
+                    'anexoDel' => url('dev-anexo-del'),
+                    'evento'   => url('dev-evento-add'),
+                ],
+            ],
+        ]);
+        break;
+
+    case 'dev-card-get':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        $c = devk_get((int) ($_GET['id'] ?? 0));
+        echo json_encode($c ? ['ok' => true, 'card' => $c]
+                            : ['ok' => false, 'msg' => 'Card não encontrado.']);
+        exit;
+
+    case 'dev-card-criar':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            $id = devk_criar($_POST);
+            echo json_encode(['ok' => true, 'id' => $id]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-card-salvar':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_atualizar((int) ($_POST['id'] ?? 0), $_POST);
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-card-mover':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_mover((int) ($_POST['id'] ?? 0), (string) ($_POST['coluna'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-card-ordenar':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        devk_ordenar((array) ($_POST['ids'] ?? []));
+        echo json_encode(['ok' => true]);
+        exit;
+
+    case 'dev-card-excluir':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        devk_excluir((int) ($_POST['id'] ?? 0));
+        echo json_encode(['ok' => true]);
+        exit;
+
+    case 'dev-anexo-add':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        $ok = false;
+        $id = (int) ($_POST['id'] ?? 0);
+        $f = $_FILES['anexo'] ?? null;
+        if ($id && $f && ($f['error'] ?? 1) === UPLOAD_ERR_OK
+            && str_starts_with((string) mime_content_type($f['tmp_name']), 'image/')) {
+            devk_anexo_add($id, (string) $f['name'],
+                file_get_contents($f['tmp_name']));
+            $ok = true;
+        }
+        echo json_encode(['ok' => $ok]);
+        exit;
+
+    case 'dev-anexo':
+        exigir_login();
+        $a = devk_anexo_get((int) ($_GET['id'] ?? 0));
+        if (!$a) {
+            http_response_code(404);
+            exit;
+        }
+        $mime = str_ends_with(strtolower((string) $a['Nome']), '.png')
+            ? 'image/png' : 'image/jpeg';
+        header('Content-Type: ' . $mime);
+        header('Cache-Control: private, max-age=300');
+        echo $a['Conteudo'];
+        exit;
+
+    case 'dev-anexo-del':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        devk_anexo_del((int) ($_POST['id'] ?? 0));
+        echo json_encode(['ok' => true]);
+        exit;
+
+    case 'dev-evento-add':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_evento_add((int) ($_POST['id'] ?? 0),
+                (string) ($_POST['texto'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-evolucao':
+        exigir_login();
+        render('dev_evolucao', [
+            'titulo'   => 'Desenvolvimento — Evolução semanal',
+            'active'   => 'dev-evolucao',
+            'semanas'  => devk_evolucao(16),
+            'nSemanas' => 16,
+            'urlNota'  => url('dev-semana-nota'),
+        ]);
+        break;
+
+    case 'dev-semana-nota':
+        exigir_login();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_semana_salvar((string) ($_POST['segunda'] ?? ''),
+                (string) ($_POST['nota'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-apresentacao':
+        exigir_login();
+        render('dev_apresentacao', [
+            'titulo' => 'Desenvolvimento — Apresentação',
+            'active' => 'dev-apresentacao',
+            'de'  => date('Y-m-d', strtotime('-30 days')),
+            'ate' => date('Y-m-d'),
+        ]);
+        break;
+
+    case 'dev-pptx':
+        exigir_login();
+        $de  = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['de'] ?? ''))
+            ? $_GET['de'] : date('Y-m-d', strtotime('-30 days'));
+        $ate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['ate'] ?? ''))
+            ? $_GET['ate'] : date('Y-m-d');
+        $titulo = trim((string) ($_GET['titulo'] ?? ''))
+            ?: 'NexoGI — Reunião de Desenvolvimento e Planejamento';
+        devk_ppt_gerar($titulo, $de, $ate);
+        exit;
+
     case 'logout':
         $_SESSION = [];
         session_destroy();
@@ -2716,7 +3094,7 @@ switch ($rota) {
                 ? acao_usuario((int) $m[1], $m[2])
                 : ['tipo' => 'erro', 'html' => 'Sessao expirada. Tente novamente.']);
             $manterSel = in_array($m[2], ['grupos', 'permissoes', 'definir-senha'], true);
-            redirecionar($manterSel ? 'configuracoes?usuario=' . (int) $m[1] : 'configuracoes');
+            redirecionar($manterSel ? 'usuarios?usuario=' . (int) $m[1] : 'usuarios');
         }
         http_response_code(404);
         render('erro404', ['titulo' => 'Pagina nao encontrada'], 'base');

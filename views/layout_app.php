@@ -56,6 +56,10 @@ try {
                 <span>Inicio</span>
             </a>
             <?php foreach (MODULES as $g):
+                if (!empty($g['beta']) && !usuario_beta()) { continue; }
+                $podeItem = !empty($g['beta'])
+                    ? fn(string $s): bool => usuario_beta()
+                    : fn(string $s): bool => usuario_pode($s);
                 $slugsGrupo = [];
                 foreach ($g['itens'] as $it) {
                     if (isset($it['itens'])) {
@@ -67,7 +71,7 @@ try {
                     }
                 }
                 $grupoAtivo = in_array($active, $slugsGrupo, true); ?>
-            <div class="nav-grupo <?= $grupoAtivo ? 'aberto' : '' ?>">
+            <div class="nav-grupo <?= $grupoAtivo ? 'aberto' : '' ?><?= !empty($g['beta']) ? ' beta' : '' ?>">
                 <span class="nav-grupo-titulo">
                     <span class="nav-grupo-label"><span class="nav-grupo-icone"><?= icone_svg($g['nome'], 17) ?></span> <?= e($g['nome']) ?></span>
                     <span class="nav-grupo-seta"><?= icone_svg('chevron', 14) ?></span>
@@ -78,7 +82,7 @@ try {
                         <?php foreach ($g['itens'] as $item):
                             if (isset($item['itens'])):
                                 $subsVisiveis = array_values(array_filter($item['itens'],
-                                    fn($sub) => usuario_pode($sub['slug'])));
+                                    fn($sub) => $podeItem($sub['slug'])));
                                 if (!$subsVisiveis) continue;
                                 $subAberto = in_array($active, array_column($subsVisiveis, 'slug'), true); ?>
                             <div class="nav-subgrupo <?= $subAberto ? 'aberto' : '' ?>">
@@ -96,7 +100,7 @@ try {
                                 </div></div>
                             </div>
                             <?php else:
-                                if (!usuario_pode($item['slug'])) continue;
+                                if (!$podeItem($item['slug'])) continue;
                                 $tip = $item['pronto'] ? ($item['title'] ?? '') : 'Em breve'; ?>
                             <a href="<?= $item['pronto'] ? url($item['slug']) : '#' ?>"
                                class="nav-subitem <?= $active === $item['slug'] ? 'ativo' : '' ?> <?= $item['pronto'] ? '' : 'desativado' ?>"
@@ -275,18 +279,20 @@ try {
 <?php
 // Telas pesquisaveis: "Grupo > Subgrupo > Tela", so as permitidas ao usuario
 $buscaTelas = [];
-$walkTelas = function (array $itens, array $caminho) use (&$walkTelas, &$buscaTelas) {
+$walkTelas = function (array $itens, array $caminho, bool $beta = false) use (&$walkTelas, &$buscaTelas) {
     foreach ($itens as $it) {
         if (isset($it['itens'])) {
-            $walkTelas($it['itens'], array_merge($caminho, [$it['nome']]));
-        } elseif (!empty($it['pronto']) && isset($it['slug']) && usuario_pode($it['slug'])) {
+            $walkTelas($it['itens'], array_merge($caminho, [$it['nome']]), $beta);
+        } elseif (!empty($it['pronto']) && isset($it['slug'])
+                  && ($beta ? usuario_beta() : usuario_pode($it['slug']))) {
             $buscaTelas[] = ['p' => implode(' > ', $caminho), 'n' => $it['nome'],
                              'u' => url($it['slug'])];
         }
     }
 };
 foreach (MODULES as $g) {
-    $walkTelas($g['itens'] ?? [], [$g['nome']]);
+    if (!empty($g['beta']) && !usuario_beta()) { continue; }
+    $walkTelas($g['itens'] ?? [], [$g['nome']], !empty($g['beta']));
 }
 ?>
 <script>

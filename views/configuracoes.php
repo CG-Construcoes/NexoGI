@@ -4,7 +4,7 @@
 <?php endif; ?>
 
 <div class="cfg-atalhos" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px">
-    <a href="<?= url('configuracoes') ?>" class="btn <?= $active === 'configuracoes' ? '' : 'btn-secundario' ?>">Gerenciar Usuarios e Permissoes</a>
+    <a href="<?= url('usuarios') ?>" class="btn <?= $active === 'usuarios' ? '' : 'btn-secundario' ?>">Gerenciar Usuarios e Permissoes</a>
     <a href="<?= url('grupos-usuarios') ?>" class="btn btn-secundario">Grupos de Permissao</a>
 </div>
 
@@ -17,7 +17,7 @@
         </div>
     </div>
 
-    <form method="post" action="<?= url('configuracoes') ?>">
+    <form method="post" action="<?= url('usuarios') ?>">
         <?= csrf_campo() ?>
         <input type="hidden" name="acao" value="criar_usuario">
 
@@ -128,7 +128,7 @@
             </h2>
             <p style="font-size:13px; color:var(--text-muted); margin-top:2px">E-mail: <strong><?= e($usuarioSel['Email']) ?></strong> — Defina abaixo a senha, grupos e exatamente o que este usuario pode clicar e fazer no sistema.</p>
         </div>
-        <a href="<?= url('configuracoes') ?>" class="btn btn-sm btn-secundario">Fechar edicao</a>
+        <a href="<?= url('usuarios') ?>" class="btn btn-sm btn-secundario">Fechar edicao</a>
     </div>
 
     <!-- Redefinir senha direta -->
@@ -199,7 +199,7 @@
 
         <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap">
             <button type="submit" class="btn">Salvar permissoes de <?= e($usuarioSel['Nome']) ?></button>
-            <a href="<?= url('configuracoes') ?>" class="btn btn-secundario">Cancelar</a>
+            <a href="<?= url('usuarios') ?>" class="btn btn-secundario">Cancelar</a>
         </div>
     </form>
 </div>
@@ -254,7 +254,7 @@
                 <?php endif; ?>
             </td>
             <td class="acoes" onclick="event.stopPropagation()">
-                <a href="<?= url('configuracoes?usuario=' . $uid) ?>#painelPermissoes" class="btn btn-sm">Permissoes / Acessos</a>
+                <a href="<?= url('usuarios?usuario=' . $uid) ?>#painelPermissoes" class="btn btn-sm">Permissoes / Acessos</a>
                 <?php if ($u['Status'] === 'pendente'): ?>
                 <form method="post" action="<?= url("usuarios/{$uid}/liberar") ?>">
                     <?= csrf_campo() ?>
@@ -328,7 +328,7 @@ function sincronizarAcessoLinha(chk) {
     }
     document.querySelectorAll('#usGrid .us-row').forEach(function (tr) {
         tr.addEventListener('click', function () {
-            location.href = '<?= e(url('configuracoes')) ?>?usuario=' + tr.dataset.id + '#painelPermissoes';
+            location.href = '<?= e(url('usuarios')) ?>?usuario=' + tr.dataset.id + '#painelPermissoes';
         });
     });
 })();

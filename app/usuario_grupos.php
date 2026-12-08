@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 function ug_listar(): array
 {
-    return query("SELECT g.UsGrupo_Id, RTRIM(g.UsGrupo_Nome) UsGrupo_Nome,
+    $grupos = query("SELECT g.UsGrupo_Id, RTRIM(g.UsGrupo_Nome) UsGrupo_Nome,
                          RTRIM(g.UsGrupo_Descricao) UsGrupo_Descricao,
                          (SELECT COUNT(*) FROM msoft.UsuarioGrupoMembro m
                           WHERE m.UsGrupo_Id = g.UsGrupo_Id) QtdeMembros,
@@ -21,6 +21,14 @@ function ug_listar(): array
                   FROM msoft.UsuarioGrupo g
                   WHERE ISNULL(RTRIM(g.UsGrupo_Descricao), '') NOT LIKE '__INDIVIDUAL_USER_%'
                   ORDER BY g.UsGrupo_Nome");
+    if (ug_tabela_centros()) {
+        $mapa = ug_mapa_centros();
+        foreach ($grupos as &$g) {
+            $g['QtdeCentros'] = $mapa[(int) $g['UsGrupo_Id']] ?? 0;
+        }
+        unset($g);
+    }
+    return $grupos;
 }
 
 function ug_get(int $id): ?array
@@ -121,6 +129,31 @@ function ug_membros(int $id): array
                   WHERE m.UsGrupo_Id = ? ORDER BY u.Nome', [$id]);
 }
 
+/** Todos os usuarios para compor o grupo na tela de grupos (pendentes primeiro). */
+function ug_usuarios_disponiveis(): array
+{
+    return query("SELECT Id, RTRIM(Nome) Nome, RTRIM(Email) Email, RTRIM(Status) Status, Admin
+                  FROM msoft.Usuarios
+                  ORDER BY CASE WHEN Status = 'pendente' THEN 0 ELSE 1 END, Nome");
+}
+
+/** Substitui os membros do grupo pelos marcados. Retorna a quantidade gravada. */
+function ug_definir_membros(int $grupoId, array $usuarioIds): int
+{
+    execute('DELETE FROM msoft.UsuarioGrupoMembro WHERE UsGrupo_Id = ?', [$grupoId]);
+    $validos = array_map('intval', array_column(ug_usuarios_disponiveis(), 'Id'));
+    $salvos = 0;
+    foreach (array_unique(array_map('intval', $usuarioIds)) as $uid) {
+        if (!in_array($uid, $validos, true)) {
+            continue;
+        }
+        execute('INSERT INTO msoft.UsuarioGrupoMembro (UsGrupo_Id, UsuarioId) VALUES (?, ?)',
+                [$grupoId, $uid]);
+        $salvos++;
+    }
+    return $salvos;
+}
+
 /** Mapa UsuarioId => [UsGrupo_Id => nome do grupo] (para a tela de usuarios). */
 function ug_mapa_grupos(array $usuarioIds): array
 {
@@ -209,4 +242,95 @@ function ug_salvar_permissoes_usuario(int $usuarioId, array $perm): int
         execute('INSERT INTO msoft.UsuarioGrupoMembro (UsGrupo_Id, UsuarioId) VALUES (?, ?)', [$gid, $usuarioId]);
     }
     return ug_salvar_telas($gid, $perm);
+}
+
+/* ---------- Restricao por centro de custo (obra) ----------
+ * msoft.UsuarioGrupoCentros: UsGrupo_Id + Base ('CONV'|'MGA') + Centro_Cod
+ * (Empresa+Filial+Centro, ex.: CVP010008). Grupo SEM linhas = acesso a
+ * TODOS os centros. Permissao efetiva = uniao dos centros dos grupos do
+ * usuario; se QUALQUER grupo dele estiver sem linhas, fica sem restricao. */
+
+/** true quando a tabela msoft.UsuarioGrupoCentros existe (DDL separada no SSMS). */
+function ug_tabela_centros(): bool
+{
+    static $existe = null;
+    if ($existe === null) {
+        $existe = (bool) (query(
+            "SELECT OBJECT_ID('msoft.UsuarioGrupoCentros','U') AS o")[0]['o'] ?? null);
+    }
+    return $existe;
+}
+
+/** Centros vinculados ao grupo ([] = acesso a todos). */
+function ug_centros(int $id): array
+{
+    if (!ug_tabela_centros()) {
+        return [];
+    }
+    return query(
+        'SELECT RTRIM(Base) Base, RTRIM(Centro_Cod) Centro_Cod
+         FROM msoft.UsuarioGrupoCentros
+         WHERE UsGrupo_Id = ? ORDER BY Base, Centro_Cod',
+        [$id]
+    );
+}
+
+/** Mapa UsGrupo_Id => quantidade de centros (0 = todos). */
+function ug_mapa_centros(): array
+{
+    if (!ug_tabela_centros()) {
+        return [];
+    }
+    $mapa = [];
+    $rows = query('SELECT UsGrupo_Id, COUNT(*) n
+                   FROM msoft.UsuarioGrupoCentros GROUP BY UsGrupo_Id');
+    foreach ($rows as $r) {
+        $mapa[(int) $r['UsGrupo_Id']] = (int) $r['n'];
+    }
+    return $mapa;
+}
+
+/** Substitui os centros do grupo. $lista = [['base'=>..,'centro'=>..], ...]. */
+function ug_salvar_centros(int $id, array $lista): int
+{
+    if (!ug_tabela_centros() || $id <= 0) {
+        return 0;
+    }
+    execute('DELETE FROM msoft.UsuarioGrupoCentros WHERE UsGrupo_Id = ?', [$id]);
+    $n = 0;
+    foreach ($lista as $c) {
+        $base = strtoupper(trim((string) ($c['base'] ?? '')));
+        $cen = trim((string) ($c['centro'] ?? ''));
+        if (!in_array($base, ['CONV', 'MGA'], true) || $cen === '') {
+            continue;
+        }
+        execute('INSERT INTO msoft.UsuarioGrupoCentros (UsGrupo_Id, Base, Centro_Cod)
+                 VALUES (?, ?, ?)', [$id, $base, $cen]);
+        $n++;
+    }
+    return $n;
+}
+
+/** Catalogo de centros ativos das 2 bases ERP, para o picker da tela. */
+function ug_centros_disponiveis(): array
+{
+    $out = [];
+    foreach (['CONV' => env('DB_ERP_CONV'), 'MGA' => env('DB_ERP_MGA')] as $base => $db) {
+        try {
+            $out[$base] = query(
+                "SELECT RTRIM(Cen.Empresa_Cod) + RTRIM(Cen.Filial_Cod)
+                        + RTRIM(Cen.Centro_Cod) cod,
+                        CONVERT(varchar(120), Cen.Centro_Nome) nome,
+                        CONVERT(varchar(120), Emp.Empresa_Nome) empresa
+                 FROM dbo.Centro_de_Custo Cen
+                 INNER JOIN dbo.Empresa Emp ON (Cen.Empresa_Cod = Emp.Empresa_Cod)
+                 WHERE Cen.Centro_Inativo = 'N' OR Cen.Centro_Inativo IS NULL
+                 ORDER BY Emp.Empresa_Nome, Cen.Centro_Nome",
+                [], $db
+            );
+        } catch (Throwable) {
+            $out[$base] = [];
+        }
+    }
+    return $out;
 }

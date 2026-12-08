@@ -64,7 +64,6 @@ const MODULES = [
     ]],
     ['nome' => 'Scanner',       'icone' => '📷', 'itens' => [
         ['slug' => 'registrar-nf', 'nome' => 'Registrar N.F.', 'pronto' => true],
-        ['slug' => 'ar-transmitir', 'nome' => 'Transmitir', 'pronto' => true],
         ['slug' => 'ar-fila',    'nome' => 'Pedidos Importados', 'pronto' => true],
     ]],
     ['nome' => 'Indicadores',   'icone' => '📊', 'itens' => [
@@ -75,12 +74,24 @@ const MODULES = [
         ['slug' => 'indicadores-financeiro',    'nome' => 'Financeiro',    'pronto' => false],
         ['slug' => 'indicadores-suprimentos',   'nome' => 'Suprimentos',   'pronto' => true],
     ]],
+    ['nome' => 'Em Desenvolvimento', 'icone' => '🧪', 'beta' => true, 'itens' => [
+        ['slug' => 'dev-insumos',     'nome' => 'Consulta de Insumos',               'pronto' => true],
+        ['slug' => 'dev-plano',       'nome' => 'Plano de Suprimento',               'pronto' => true],
+        ['slug' => 'dev-avaliacao',   'nome' => 'Avaliação de Fornecedores',         'pronto' => true],
+        ['slug' => 'dev-comparativo', 'nome' => 'Comparativo de Preços da Coleta',   'pronto' => true],
+        ['slug' => 'dev-tabelas',     'nome' => 'Tabelas Gerais',                    'pronto' => true],
+        ['slug' => 'dev-precos',      'nome' => 'Histórico de Preços por Fornecedor', 'pronto' => true],
+    ]],
     ['nome' => 'Configuracoes', 'icone' => '⚙️', 'itens' => [
-        ['slug' => 'configuracoes', 'nome' => 'Painel de Configuracoes', 'pronto' => true],
         ['slug' => 'usuarios', 'nome' => 'Usuarios e Acessos', 'pronto' => true],
         ['slug' => 'grupos-usuarios', 'nome' => 'Grupos de Permissao', 'pronto' => true],
         ['slug' => 'funcoes', 'nome' => 'Funções', 'pronto' => true],
         ['slug' => 'dicas', 'nome' => 'Dicas', 'pronto' => true],
+        ['nome' => 'Roadmap', 'itens' => [
+            ['slug' => 'dev-kanban',      'nome' => 'Kanban',            'pronto' => true],
+            ['slug' => 'dev-evolucao',    'nome' => 'Evolução Semanal',  'pronto' => true],
+            ['slug' => 'dev-apresentacao','nome' => 'Apresentação',      'pronto' => true],
+        ]],
     ]],
 ];
 

@@ -1,12 +1,16 @@
 <?php
 declare(strict_types=1);
 
-/** BETA (2026-11-25): Registro de AR restrito ao ADMIN_EMAIL; demais usuarios
- *  recebem a tela vermelha de aviso. Chamar no inicio de TODAS as rotas do AR. */
+/** BETA (2026-11-25): Registro de AR restrito ao ADMIN_EMAIL + beta testers
+ *  abaixo; demais usuarios recebem a tela vermelha de aviso.
+ *  Chamar no inicio de TODAS as rotas do AR. */
+const RAR_BETA_EMAILS = ['fulano@cgconstrucoes.com'];
+
 function rar_beta_gate(): void
 {
+    $u = strtolower((string) ($_SESSION['usuario'] ?? ''));
     $adm = strtolower(trim((string) env('ADMIN_EMAIL')));
-    if ($adm !== '' && strtolower((string) ($_SESSION['usuario'] ?? '')) === $adm) {
+    if (($adm !== '' && $u === $adm) || in_array($u, RAR_BETA_EMAILS, true)) {
         return;
     }
     http_response_code(403);

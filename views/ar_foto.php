@@ -14,6 +14,10 @@
     border-radius:8px;background:#fff;color:#172b45}
 .arf .lst {border:1px solid #a3b3c4;border-radius:8px;background:#fff;
     margin-top:2px;max-height:220px;overflow:auto}
+.arf .cc-combo {display:flex;gap:6px}
+.arf .cc-combo input {flex:1;min-width:0}
+.arf .cc-combo button {flex:0 0 46px;height:46px;margin:0;padding:0;
+    font-size:20px;line-height:1}
 .arf .lst div {padding:11px 12px;font-size:15px;border-bottom:1px solid #e2eaf2;
     cursor:pointer}
 .arf .lst div:last-child {border-bottom:0}
@@ -109,6 +113,41 @@
     color:#fff}
 .arf .scan-modos button.atv {background:#2563eb;border-color:#2563eb}
 .arf .scan.foto .scan-modos {display:none}
+.arf #arf-pendwrap[hidden] {display:none}
+.arf .pend-bar {display:flex;align-items:center;gap:8px;background:#fffbeb;
+    border:1px solid #fde68a;border-radius:8px;color:#92400e;
+    font-size:13px;font-weight:600;padding:8px 12px;margin-bottom:12px}
+.arf .pend-bar .pend-sync {margin-left:auto;height:36px;padding:0 14px;
+    font-size:13px;font-weight:700;border-radius:8px;border:1px solid #1d4ed8;
+    color:#fff;cursor:pointer;background:linear-gradient(180deg,#2563eb,#1d4ed8)}
+.arf .pend-bar .pend-tog {width:36px;height:36px;border-radius:8px;
+    border:1px solid #d5c07a;background:transparent;color:#92400e;
+    font-size:13px;cursor:pointer}
+.arf .pend-lista[hidden] {display:none}
+.arf .pend-card {border:1px solid #fca5a5;border-radius:10px;background:#fff;
+    padding:10px;margin-bottom:8px}
+.arf .pend-card.ok {border-color:#86efac;background:#f0fdf4}
+.arf .pend-card .t1 {font-size:14px;font-weight:700;display:flex;
+    gap:8px;align-items:center}
+.arf .pend-card .t2 {font-size:12px;color:#5d7185;margin-top:2px;
+    word-break:break-all}
+.arf .pend-card .pbar {height:8px;background:#dbe4ee;border-radius:4px;
+    overflow:hidden;margin-top:8px}
+.arf .pend-card .pbar[hidden] {display:none}
+.arf .pend-card .pfill {height:100%;width:0;background:#2563eb;
+    transition:width .15s}
+.arf .pend-card .st {margin:6px 0 0;font-size:13px;font-weight:600;
+    min-height:16px}
+.arf .pend-card .st.ok {color:#15803d}
+.arf .pend-card .st.erro {color:#b91c1c}
+.arf .pend-card .ac {display:flex;gap:8px;margin-top:8px}
+.arf .pend-card .ac button {flex:1;height:42px;font-size:13px;font-weight:700;
+    border-radius:8px;border:1px solid #9db2c4;background:#eef3f8;
+    color:#33475c;cursor:pointer}
+.arf .pend-card .ac button.env {background:#2563eb;border-color:#2563eb;
+    color:#fff}
+.arf .pend-card .ac button.del {flex:0 0 50px}
+.arf .pend-card .ac button:disabled {opacity:.45}
 </style>
 
 <div class="arf">
@@ -117,12 +156,25 @@
 <p class="sub">Fotografe a nota (1 ou mais páginas) ou anexe o PDF.
 Ela ficará disponível para carregar na inclusão do Registro de AR.</p>
 
+<div id="arf-pendwrap" hidden>
+    <div class="pend-bar">
+        <span>&#10514; <b id="arf-pendqtd"></b> aguardando envio neste aparelho</span>
+        <button type="button" class="pend-sync" id="arf-pendsync">&#8635; Sincronizar</button>
+        <button type="button" class="pend-tog" id="arf-pendtog">&#9662;</button>
+    </div>
+    <div class="pend-lista" id="arf-pendlista" hidden></div>
+</div>
+
 <label>Base</label>
 <select id="arf-base"><option value="CONV">Conv</option>
     <option value="MGA">MGA</option></select>
 
 <label>Centro de Custo</label>
+<div class="cc-combo">
 <input id="arf-centro" autocomplete="off" placeholder="Digite nome ou código">
+<button type="button" id="arf-centro-seta" tabindex="-1"
+    aria-label="Abrir lista de centros">&#9662;</button>
+</div>
 <div class="lst" id="arf-lista" hidden></div>
 
 <label>Nº do Pedido</label>
@@ -177,11 +229,10 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
     <div class="scan-modos" id="arf-scanmodos">
         <button type="button" data-modo="barra" class="atv">Cód. barras</button>
         <button type="button" data-modo="qr">QR Code</button>
-        <button type="button" data-modo="ocr">Números (OCR)</button>
     </div>
     <p class="scan-msg" id="arf-scanmsg">Aponte para o código de barras da chave</p>
     <div class="scan-btns">
-        <button type="button" id="arf-scanler" hidden>&#128250; Ler agora</button>
+        <button type="button" id="arf-scanler" hidden>&#128247; Tirar foto e ler</button>
         <button type="button" id="arf-scanfoto" hidden>&#128247; Capturar</button>
         <button type="button" id="arf-scancancel">Concluir</button>
     </div>
@@ -238,6 +289,7 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
 (function () {
     var baseSel = document.getElementById('arf-base'),
         centroInp = document.getElementById('arf-centro'),
+        centroSeta = document.getElementById('arf-centro-seta'),
         lista = document.getElementById('arf-lista'),
         pedInp = document.getElementById('arf-pedido'),
         inFotos = document.getElementById('arf-fotos'),
@@ -422,7 +474,7 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
     // leitor de camera: UM stream, 3 motores —
     //   barra: Quagga2 (Code128 do DANFE) por frame a cada 350ms
     //   qr:    jsQR por frame a cada 300ms (QR de NFC-e traz a chave)
-    //   ocr:   Tesseract.js NO NAVEGADOR (digitos), toque "Ler agora"
+    //   foto -> OCR: Tesseract.js no frame capturado, toque "Tirar foto e ler"
     var scanEl = document.getElementById('arf-scan'),
         scanVid = document.getElementById('arf-scanvid'),
         scanMsg = document.getElementById('arf-scanmsg'),
@@ -431,7 +483,17 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         scanTimer = null, scanBusy = false,
         // 'scan' = leitura da chave | 'foto' = captura de imagem (PC/webcam)
         scanModo = 'scan', scanFotoCb = null, scanFotoN = 0,
-        scanMotor = 'barra';
+        scanMotor = 'barra', zxingReader = null, cameraReabrindo = false,
+        // BarcodeDetector nativo (Chrome/Android le no hardware —
+        // muito mais rapido que qualquer lib JS por frame)
+        bdDet = (function () {
+            try {
+                return 'BarcodeDetector' in window
+                    ? new BarcodeDetector({formats: ['code_128',
+                        'code_39', 'itf', 'codabar', 'ean_13']})
+                    : null;
+            } catch (e) { return null; }
+        })();
 
     // touch = celular (input nativo abre a camera em alta resolucao);
     // desktop = webcam via overlay
@@ -451,8 +513,13 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         chaveMsg.className = 'ok';
         chaveMsg.textContent = '✔ Chave: ' + d;
     }
+    function tocarVideo() {
+        var p = scanVid.play();
+        if (p && p.catch) { p.catch(function () {}); }
+    }
     function fecharScan() {
         scanEl.hidden = true;
+        pararZxing();
         if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
         if (scanVid.srcObject) {
             scanVid.srcObject.getTracks().forEach(function (t) { t.stop(); });
@@ -460,7 +527,7 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         }
         scanBusy = false;
         scanModo = 'scan'; scanFotoCb = null; scanFotoN = 0;
-        scanMotor = 'barra';
+        scanMotor = 'barra'; ultimoLido = '';
         scanFotoBtn.hidden = true; scanLerBtn.hidden = true;
         scanEl.classList.remove('foto');
     }
@@ -469,13 +536,17 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
     function abrirFoto(cb, fallback) {
         if (!temCamera()) { fallback(); return; }
         scanModo = 'foto'; scanFotoCb = cb; scanFotoN = 0;
-        scanFotoBtn.hidden = false; scanOcrBtn.hidden = true;
+        scanFotoBtn.hidden = false; scanLerBtn.hidden = true;
         scanEl.classList.add('foto');
         scanEl.hidden = false;
         scanMsg.textContent = 'Enquadre a nota/boleto e toque em Capturar';
         navigator.mediaDevices.getUserMedia(
                 {video: {facingMode: 'environment'}, audio: false})
-            .then(function (st) { scanVid.srcObject = st; })
+            .then(function (st) {
+                scanVid.srcObject = st;
+                scanVid.onloadedmetadata = tocarVideo;
+                tocarVideo();
+            })
             .catch(function () { fecharScan(); fallback(); });
     }
     scanFotoBtn.addEventListener('click', function () {
@@ -520,11 +591,100 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         }
         return null;
     }
+    // feedback: codigo decodificado que nao e a chave da nota
+    var ultimoLido = '';
+    function leuSemChave(txt) {
+        if (scanModo !== 'scan' || !txt) { return; }
+        var t = String(txt);
+        if (t === ultimoLido) { return; }
+        ultimoLido = t;
+        scanMsg.textContent = 'Li "' + (t.length > 30 ? t.substr(0, 30) + '…' : t)
+            + '" — não é a chave da nota, continue apontando';
+    }
+    // motor de barras: ZXing com TRY_HARDER lendo o video direto —
+    // resolve o primeiro codigo que decodificar; se o texto nao for a
+    // chave, reabre o ciclo. Quagga por frame fica como fallback.
+    function pararZxing() {
+        if (!zxingReader) { return; }
+        try { zxingReader.reset(); } catch (e) {}
+        zxingReader = null;
+        // o reset da ZXing pode parar as tracks do nosso stream —
+        // se a camera morreu com o overlay aberto, reabre
+        var st = scanVid.srcObject,
+            vivo = st && st.getVideoTracks().some(function (t) {
+                return t.readyState === 'live';
+            });
+        if (!vivo && !scanEl.hidden && scanModo === 'scan') {
+            cameraReabrindo = true;
+            navigator.mediaDevices.getUserMedia(
+                    {video: {facingMode: 'environment',
+                             width: {ideal: 1920}}, audio: false})
+                .then(function (st2) {
+                    cameraReabrindo = false;
+                    if (scanEl.hidden) {
+                        st2.getTracks().forEach(function (t) { t.stop(); });
+                        return;
+                    }
+                    scanVid.srcObject = st2;
+                    scanVid.onloadedmetadata = tocarVideo;
+                    tocarVideo();
+                    // barra via ZXing ficou pendente — recria o reader
+                    // e volta o loop por frame com a camera nova
+                    if (scanMotor === 'barra' && !bdDet) {
+                        if (!zxingReader) { iniciarZxing(); }
+                        if (scanTimer) { clearInterval(scanTimer); }
+                        scanTimer = setInterval(lerFrame, 300);
+                    }
+                })
+                .catch(function () { cameraReabrindo = false; });
+        }
+    }
+    function iniciarZxing() {
+        if (!window.ZXing || !ZXing.BrowserMultiFormatReader) { return false; }
+        var hints = new Map();
+        try {
+            hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+            hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+                ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.ITF,
+                ZXing.BarcodeFormat.CODE_39, ZXing.BarcodeFormat.CODABAR,
+                ZXing.BarcodeFormat.EAN_13]);
+        } catch (e) {}
+        zxingReader = new ZXing.BrowserMultiFormatReader(hints);
+        try { zxingReader.timeBetweenDecodingAttempts = 150; } catch (e) {}
+        return true;
+    }
     // barras (Quagga2) e QR (jsQR) correm por frame num timer
     function lerFrame() {
         if (scanBusy || scanModo !== 'scan') { return; }
         var cv = frameCanvas(1400);
         if (!cv) { return; }
+        if (scanMotor === 'barra' && bdDet) {
+            scanBusy = true;
+            bdDet.detect(scanVid).then(function (arr) {
+                scanBusy = false;
+                arr = arr || [];
+                for (var i = 0; i < arr.length; i++) {
+                    var dd = chaveDoTexto(arr[i].rawValue);
+                    if (dd) { scanSucesso(dd); return; }
+                }
+                if (arr.length) { leuSemChave(arr[0].rawValue); }
+            }).catch(function () { scanBusy = false; });
+            return;
+        }
+        if (scanMotor === 'barra' && zxingReader) {
+            scanBusy = true;
+            try {
+                var rz = zxingReader.decode(scanVid),
+                    dz = chaveDoTexto(rz && rz.getText ? rz.getText() : '');
+                scanBusy = false;
+                if (dz) { scanSucesso(dz); return; }
+                if (rz && rz.getText) { leuSemChave(rz.getText()); }
+            } catch (e) {
+                // NotFound = nenhum codigo neste frame — normal, segue tentando
+                scanBusy = false;
+            }
+            return;
+        }
         if (scanMotor === 'barra' && window.Quagga) {
             scanBusy = true;
             Quagga.decodeSingle({
@@ -536,7 +696,8 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
                 scanBusy = false;
                 var code = res && res.codeResult && res.codeResult.code,
                     d = chaveDoTexto(code);
-                if (d) { scanSucesso(d); }
+                if (d) { scanSucesso(d); return; }
+                if (code) { leuSemChave(code); }
             });
         } else if (scanMotor === 'qr' && window.jsQR) {
             var img = cv.getContext('2d')
@@ -545,7 +706,8 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
                          {inversionAttempts: 'dontInvert'});
             if (q && q.data) {
                 var d2 = chaveDoTexto(q.data);
-                if (d2) { scanSucesso(d2); }
+                if (d2) { scanSucesso(d2); return; }
+                leuSemChave(q.data);
             }
         }
     }
@@ -567,31 +729,37 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
             var d = chaveDoTexto(res && res.data && res.data.text);
             if (d) { scanSucesso(d); return; }
             scanMsg.textContent =
-                'Não li a chave — aproxime e toque em Ler agora';
+                'Não li a chave — aproxime e toque em Tirar foto e ler';
         }).catch(function () {
             scanBusy = false;
-            scanMsg.textContent = 'Falha no OCR — toque em Ler agora';
+            scanMsg.textContent = 'Falha no OCR — toque em Tirar foto e ler';
         });
     }
     function setMotor(m) {
         scanMotor = m;
+        pararZxing();
         if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
-        scanLerBtn.hidden = (m !== 'ocr');
+        scanLerBtn.hidden = false;
         document.querySelectorAll('#arf-scanmodos button')
             .forEach(function (b) {
                 b.classList.toggle('atv', b.dataset.modo === m);
             });
         if (m === 'barra') {
-            scanMsg.textContent =
-                'Aponte para o código de barras da chave';
-            scanTimer = setInterval(lerFrame, 350);
-        } else if (m === 'qr') {
+            ultimoLido = '';
+            scanMsg.textContent = 'Aponte para o código de barras da chave'
+                + ' (motor: ' + (bdDet ? 'nativo' :
+                    (window.ZXing ? 'ZXing' : 'Quagga')) + ')';
+            if (cameraReabrindo) {
+                scanTimer = setInterval(lerFrame, 180);
+            } else if (bdDet) { scanTimer = setInterval(lerFrame, 180); }
+            else if (iniciarZxing()) {
+                scanTimer = setInterval(lerFrame, 300);
+            } else {
+                scanTimer = setInterval(lerFrame, 350);
+            }
+        } else {
             scanMsg.textContent = 'Aponte para o QR Code da nota';
             scanTimer = setInterval(lerFrame, 300);
-        } else {
-            scanMsg.textContent =
-                'Enquadre os números da chave e toque em Ler agora';
-            lerOcrAgora();
         }
     }
     document.querySelectorAll('#arf-scanmodos button')
@@ -614,12 +782,15 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         scanModo = 'scan';
         scanEl.classList.remove('foto');
         scanEl.hidden = false;
+        scanLerBtn.hidden = false;
         scanMsg.textContent = 'Abrindo a câmera…';
         navigator.mediaDevices.getUserMedia(
                 {video: {facingMode: 'environment',
                          width: {ideal: 1920}}, audio: false})
             .then(function (st) {
                 scanVid.srcObject = st;
+                scanVid.onloadedmetadata = tocarVideo;
+                tocarVideo();
                 setMotor('barra');
             })
             .catch(function () {
@@ -635,6 +806,227 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         function () { abrirScan(null); });
     document.getElementById('arf-scancancel').addEventListener('click',
         fecharScan);
+
+    // ============ FILA LOCAL (ex-tela Transmitir) ============
+    var pendWrap = document.getElementById('arf-pendwrap'),
+        pendQtd = document.getElementById('arf-pendqtd'),
+        pendLista = document.getElementById('arf-pendlista'),
+        pendSync = document.getElementById('arf-pendsync'),
+        pendTog = document.getElementById('arf-pendtog'),
+        pendItens = [], pendEnviando = false;
+
+    function pendDuas(v) { return (v < 10 ? '0' : '') + v; }
+    function pendFmt(ts) {
+        var d = new Date(ts);
+        return pendDuas(d.getDate()) + '/' + pendDuas(d.getMonth() + 1)
+            + ' ' + pendDuas(d.getHours()) + ':' + pendDuas(d.getMinutes());
+    }
+    function pendResumo(n) {
+        var p = [];
+        if ((n.fotos || []).length) {
+            p.push(n.fotos.length + (n.fotos.length === 1
+                ? ' foto' : ' fotos'));
+        }
+        if (n.pdfFile) { p.push('PDF'); }
+        if ((n.boletos || []).length) { p.push(n.boletos.length + ' boleto(s)'); }
+        if (n.bolPdf) { p.push('PDF de boletos'); }
+        return p.join(' + ');
+    }
+    function pendCarregar() {
+        if (!window.ARLocal) { return; }
+        ARLocal.listar().then(function (l) {
+            pendItens = (l || []).sort(function (a, b) {
+                return a.criadoEm - b.criadoEm;
+            });
+            pendItens.forEach(function (n) { n.stt = n.stt || 'pend'; });
+            pendDesenhar();
+        }).catch(function () {});
+    }
+    function pendDesenhar() {
+        var pend = pendItens.filter(function (n) { return n.stt !== 'ok'; });
+        pendWrap.hidden = !pend.length;
+        pendQtd.textContent = pend.length
+            + (pend.length === 1 ? ' nota' : ' notas');
+        pendSync.disabled = !pend.length;
+        pendLista.replaceChildren();
+        pend.forEach(function (n) { pendLista.append(pendCard(n)); });
+    }
+    function pendCard(n) {
+        var c = document.createElement('div');
+        c.className = 'pend-card ' + (n.stt === 'ok' ? 'ok' : 'pend');
+        c.dataset.id = n.id;
+        var t1 = document.createElement('div');
+        t1.className = 't1';
+        var ico = document.createElement('span');
+        ico.className = 'ico';
+        ico.textContent = n.stt === 'ok' ? '\u279C' : '\u25CF';
+        var ttl = document.createElement('span');
+        ttl.textContent = 'Pedido ' + n.pedido + ' — '
+            + (n.centroNome || n.centro);
+        t1.append(ico); t1.append(ttl);
+        var t2 = document.createElement('div');
+        t2.className = 't2';
+        t2.textContent = (n.chave ? 'Chave: ' + n.chave + ' | ' : '')
+            + pendResumo(n) + ' | ' + pendFmt(n.criadoEm);
+        var pb = document.createElement('div');
+        pb.className = 'pbar'; pb.hidden = true;
+        var pf = document.createElement('div');
+        pf.className = 'pfill'; pb.append(pf);
+        var st = document.createElement('p');
+        st.className = 'st' + (n.stt === 'ok' ? ' ok' : ' erro');
+        st.textContent = n.stt === 'ok'
+            ? '\u279C Concluído — registro #' + (n.regId || '')
+            : (n.stt === 'erro'
+                ? '\u2716 Pendente — ' + (n.stMsg || 'falha na sincronização')
+                : '\u2716 Pendente de sincronização');
+        var ac = document.createElement('div');
+        ac.className = 'ac';
+        var be = document.createElement('button');
+        be.type = 'button'; be.className = 'env';
+        be.textContent = '\u21EA Sincronizar';
+        var bd = document.createElement('button');
+        bd.type = 'button'; bd.className = 'del';
+        bd.textContent = '\u2715';
+        var ui = {pb: pb, pf: pf, st: st, be: be, bd: bd};
+        if (n.stt === 'ok') {
+            ac.hidden = true;
+        } else {
+            be.addEventListener('click', function () {
+                pendTransmitir(n, ui, false, false);
+            });
+            bd.addEventListener('click', function () {
+                if (!confirm('Descartar esta nota do aparelho?\n'
+                    + 'Pedido ' + n.pedido + ' — ' + pendResumo(n))) { return; }
+                ARLocal.remover(n.id).then(function () {
+                    pendItens = pendItens.filter(
+                        function (x) { return x.id !== n.id; });
+                    pendDesenhar();
+                });
+            });
+        }
+        ac.append(be); ac.append(bd);
+        c.append(t1); c.append(t2); c.append(pb); c.append(st); c.append(ac);
+        return c;
+    }
+    function pendTransmitir(n, ui, forcar, lote) {
+        return new Promise(function (res) {
+            if (!navigator.onLine) {
+                ui.st.className = 'st erro';
+                ui.st.textContent = '\u2716 Pendente — sem conexão, a nota '
+                    + 'fica guardada até a internet voltar.';
+                n.stt = 'erro'; n.stMsg = 'sem conexão';
+                res();
+                return;
+            }
+            ui.be.disabled = true; ui.bd.disabled = true;
+            ui.pb.hidden = false; ui.pf.style.width = '0%';
+            ui.st.className = 'st'; ui.st.textContent = 'Sincronizando…';
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', <?= json_encode(url('ar-foto-salvar')) ?>);
+            xhr.upload.onprogress = function (e) {
+                if (e.lengthComputable) {
+                    var p = Math.round(e.loaded / e.total * 100);
+                    ui.pf.style.width = p + '%';
+                    ui.st.textContent = 'Sincronizando… ' + p + '%';
+                }
+            };
+            xhr.upload.onload = function () {
+                ui.pf.style.width = '100%';
+                ui.st.textContent = 'Processando no servidor…';
+            };
+            xhr.onload = function () {
+                var j = null;
+                try { j = JSON.parse(xhr.responseText); } catch (e) {}
+                if (xhr.status === 200 && j && j.ok) {
+                    n.stt = 'ok'; n.regId = j.id;
+                    ui.st.className = 'st ok';
+                    ui.st.textContent = '\u279C Concluído — registro #' + j.id
+                        + (j.chave ? ' | chave: ' + j.chave : '');
+                    ARLocal.remover(n.id).then(function () {
+                        pendItens = pendItens.filter(
+                            function (x) { return x.id !== n.id; });
+                        pendDesenhar();
+                        res();
+                    });
+                } else if (j && j.confirma) {
+                    ui.be.disabled = false; ui.bd.disabled = false;
+                    ui.st.textContent = '';
+                    if (!lote && confirm(j.aviso)) {
+                        pendTransmitir(n, ui, true, lote).then(res);
+                    } else {
+                        n.stt = 'erro';
+                        n.stMsg = lote ? 'precisa de confirmação'
+                            : 'sincronização cancelada';
+                        ui.st.className = 'st erro';
+                        ui.st.textContent = '\u2716 Pendente — ' + n.stMsg
+                            + (lote ? ' — sincronize esta nota '
+                                + 'individualmente.' : '.');
+                        res();
+                    }
+                } else {
+                    n.stt = 'erro';
+                    n.stMsg = (j && j.erro)
+                        ? j.erro
+                        : 'falha na sincronização (' + xhr.status + ')';
+                    ui.be.disabled = false; ui.bd.disabled = false;
+                    ui.st.className = 'st erro';
+                    ui.st.textContent = '\u2716 Pendente — ' + n.stMsg;
+                    res();
+                }
+            };
+            xhr.onerror = function () {
+                n.stt = 'erro'; n.stMsg = 'falha de rede';
+                ui.be.disabled = false; ui.bd.disabled = false;
+                ui.st.className = 'st erro';
+                ui.st.textContent = '\u2716 Pendente — falha de rede, '
+                    + 'confira a conexão e tente de novo.';
+                res();
+            };
+            xhr.send(ARLocal.montarFd(n, forcar));
+        });
+    }
+    // sincroniza todas em sequencia (duplicidade pede confirmacao so
+    // no envio individual)
+    function pendSyncTudo() {
+        if (pendEnviando) { return; }
+        var fila = pendItens.filter(function (n) { return n.stt !== 'ok'; });
+        if (!fila.length) { return; }
+        pendEnviando = true;
+        pendSync.disabled = true;
+        var i = 0;
+        function prox() {
+            if (i >= fila.length) {
+                pendEnviando = false;
+                pendSync.disabled = false;
+                pendDesenhar();
+                return;
+            }
+            var n = fila[i++],
+                c = pendLista.querySelector('[data-id="' + n.id + '"]');
+            if (!c) { prox(); return; }
+            pendTransmitir(n, {
+                pb: c.querySelector('.pbar'),
+                pf: c.querySelector('.pfill'),
+                st: c.querySelector('.st'),
+                be: c.querySelector('.env'),
+                bd: c.querySelector('.del')
+            }, false, true).then(prox);
+        }
+        prox();
+    }
+    pendSync.addEventListener('click', function () {
+        pendLista.hidden = false;
+        pendSyncTudo();
+    });
+    pendTog.addEventListener('click', function () {
+        pendLista.hidden = !pendLista.hidden;
+    });
+    // internet voltou: recarrega a faixa e tenta sincronizar sozinho
+    window.addEventListener('online', function () {
+        pendCarregar();
+        setTimeout(pendSyncTudo, 1500);
+    });
+    pendCarregar();
 
     function carregarCentros() {
         centros = []; centroCod = ''; centroNome = '';
@@ -670,13 +1062,14 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
 
     // pesquisa local: digita "mahay" -> lista os centros que contem no
     // codigo ou no nome; um toque escolhe
-    centroInp.addEventListener('input', function () {
-        centroCod = ''; centroNome = '';
+    // combobox: digita filtra; seta abre a lista inteira (ja restrita
+    // aos centros do grupo pelo servidor)
+    function mostrarLista() {
         var t = centroInp.value.trim().toLowerCase();
         lista.replaceChildren();
-        if (!t) { lista.hidden = true; return; }
         var ach = centros.filter(function (r) {
-            return (r.Centro_CodC || '').toLowerCase().indexOf(t) >= 0
+            return !t
+                || (r.Centro_CodC || '').toLowerCase().indexOf(t) >= 0
                 || (r.Centro_Nome || '').toLowerCase().indexOf(t) >= 0;
         });
         if (!ach.length) {
@@ -686,7 +1079,7 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
             lista.hidden = false;
             return;
         }
-        ach.slice(0, 50).forEach(function (r) {
+        ach.slice(0, 80).forEach(function (r) {
             var d = document.createElement('div');
             d.textContent = r.Centro_CodC + ' — ' + r.Centro_Nome;
             d.addEventListener('click', function () {
@@ -698,6 +1091,19 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
             lista.append(d);
         });
         lista.hidden = false;
+    }
+    centroInp.addEventListener('input', function () {
+        centroCod = ''; centroNome = '';
+        if (!centroInp.value.trim()) { lista.hidden = true; return; }
+        mostrarLista();
+    });
+    // mousedown preventDefault: nao tira o foco do input (senao o blur
+    // esconderia a lista logo apos a seta abrir)
+    centroSeta.addEventListener('mousedown', function (ev) {
+        ev.preventDefault();
+    });
+    centroSeta.addEventListener('click', function () {
+        if (lista.hidden) { mostrarLista(); } else { lista.hidden = true; }
     });
     centroInp.addEventListener('blur', function () {
         setTimeout(function () { lista.hidden = true; }, 150);
@@ -845,19 +1251,15 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         return ped;
     }
 
-    // Concluir: guarda a captura no aparelho (IndexedDB) para transmitir
-    // depois pelo menu Scanner > Transmitir
-    btnLocal.addEventListener('click', function () {
-        if (voltar) {
-            location.href = <?= json_encode(url('menu')) ?>;
-            return;
-        }
+    // Guardar: grava a captura no aparelho (IndexedDB) — a faixa amarela
+    // no topo sincroniza quando a internet voltar
+    function salvarLocal() {
         var ped = validar();
         if (!ped) { return; }
         if (!window.ARLocal) {
             msg.className = 'erro';
             msg.textContent = 'Este navegador não permite guardar a nota '
-                + 'localmente — use "Concluir e Transmitir".';
+                + 'localmente — conecte e transmita.';
             return;
         }
         btnLocal.disabled = true;
@@ -872,14 +1274,21 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
             btnLocal.disabled = false;
             msg.className = 'ok';
             msg.textContent = '✔ Nota guardada no aparelho (#' + id + ').'
-                + '\nTransmita em Scanner → Transmitir.';
+                + '\nEla fica na faixa amarela acima até sincronizar.';
             conf.hidden = false;
+            pendCarregar();
         }).catch(function () {
             btnLocal.disabled = false;
             msg.className = 'erro';
-            msg.textContent = 'Não consegui guardar no aparelho — '
-                + 'use "Concluir e Transmitir".';
+            msg.textContent = 'Não consegui guardar no aparelho.';
         });
+    }
+    btnLocal.addEventListener('click', function () {
+        if (voltar) {
+            location.href = <?= json_encode(url('menu')) ?>;
+            return;
+        }
+        salvarLocal();
     });
 
     // Concluir e Transmitir: sobe para a fila msoft.AR_Temp agora
@@ -951,12 +1360,10 @@ da chave — ou fotografe bem de perto só a área da chave.</p>
         xhr.onerror = function () {
             btnSalvar.disabled = false;
             prog.hidden = true;
-            // sem conexao: oferece guardar no aparelho (Scanner > Transmitir)
-            if (!navigator.onLine && window.ARLocal &&
-                    confirm('Sem conexão com o servidor.\n\n'
-                        + 'Guardar a nota no aparelho para transmitir '
-                        + 'depois?')) {
-                btnLocal.click();
+            // sem conexao/falha de rede: guarda no aparelho sozinho —
+            // a faixa amarela sincroniza quando a internet voltar
+            if (window.ARLocal) {
+                salvarLocal();
                 return;
             }
             msg.className = 'erro';
