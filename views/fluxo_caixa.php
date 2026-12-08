@@ -539,6 +539,62 @@
         });
     });
 })();
+
+// Visualizacao (vale p/ quem so tem consulta): botao Avulso e clique na
+// linha abrem/fecham o detalhe com totais por centro. Escrita continua
+// travada pela permissao 'alterar' (botoes + POSTs).
+(function () {
+    var form = document.querySelector('form');
+    if (!form) { return; }
+    function fcsCarregarCentros(det) {
+        var box = det.querySelector('.fcs-centros');
+        if (!box || box.dataset.done === '1') { return; }
+        box.dataset.done = '1';
+        var gid = det.dataset.grupo,
+            ini = (form.querySelector('[name=data_ini]') || {}).value || '',
+            fim = (form.querySelector('[name=data_fim]') || {}).value || '';
+        box.innerHTML = '<span style="color:#64748b">calculando por centro…</span>';
+        fetch('fluxo-caixa?ajax_centros=1&grupo=' + gid + '&data_ini=' + ini + '&data_fim=' + fim)
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) {
+                    box.innerHTML = '<span style="color:#b91c1c">' + (d.erro || 'erro') + '</span>';
+                    return;
+                }
+                var fmt = { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+                    h = '<table class="tabela" style="max-width:640px;font-size:.85rem;margin-bottom:4px">' +
+                        '<thead><tr><th>Centro de custo</th><th style="width:70px">Base</th>' +
+                        '<th class="col-valor">Total Geral</th></tr></thead><tbody>';
+                d.rows.forEach(function (r) {
+                    h += '<tr><td>' + r.rotulo + '</td><td>' + r.base + '</td>' +
+                        '<td class="col-valor">' + r.saldo.toLocaleString('pt-BR', fmt) + '</td></tr>';
+                });
+                h += '</tbody><tfoot><tr><td></td><td></td><td class="col-valor"><strong>' +
+                    d.total.toLocaleString('pt-BR', fmt) + '</strong></td></tr></tfoot></table>';
+                box.innerHTML = h;
+            })
+            .catch(function () {
+                box.innerHTML = '<span style="color:#b91c1c">falha ao carregar centros</span>';
+            });
+    }
+    form.querySelectorAll('.fcs-av-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var det = form.querySelector('.fcs-av-row[data-grupo="' + b.dataset.grupo + '"]');
+            if (!det) { return; }
+            det.hidden = !det.hidden;
+            if (!det.hidden) { fcsCarregarCentros(det); }
+        });
+    });
+    form.querySelectorAll('tr[data-gid]').forEach(function (tr) {
+        tr.addEventListener('click', function (ev) {
+            if (ev.target.closest('input,select,button,a,label,.fcs-grip')) { return; }
+            var det = form.querySelector('.fcs-av-row[data-grupo="' + tr.dataset.gid + '"]');
+            if (!det) { return; }
+            det.hidden = !det.hidden;
+            if (!det.hidden) { fcsCarregarCentros(det); }
+        });
+    });
+})();
 </script>
 
 <?php if ($podeAtualizar && $grupos): ?>
@@ -738,62 +794,6 @@
                 corpo.append('ordem[]', l.dataset.gid);
             });
             fetch(form.action, { method: 'POST', body: corpo });
-        });
-    });
-    // Botao "Avulso": abre/fecha a linha de campos do grupo
-    form.querySelectorAll('.fcs-av-btn').forEach(function (b) {
-        b.addEventListener('click', function () {
-            var row = form.querySelector('.fcs-av-row[data-grupo="' + b.dataset.grupo + '"]');
-            row.hidden = !row.hidden;
-        });
-    });
-    // A linha so deixa de ficar vermelha quando TODOS os avulsos tem valor
-    // clique na linha do grupo: abre/fecha o detalhe (centros + avulsos)
-    function fcsCarregarCentros(det) {
-        var box = det.querySelector('.fcs-centros');
-        if (!box || box.dataset.done === '1') { return; }
-        box.dataset.done = '1';
-        var gid = det.dataset.grupo,
-            ini = (form.querySelector('[name=data_ini]') || {}).value || '',
-            fim = (form.querySelector('[name=data_fim]') || {}).value || '';
-        box.innerHTML = '<span style="color:#64748b">calculando por centro…</span>';
-        fetch('fluxo-caixa?ajax_centros=1&grupo=' + gid + '&data_ini=' + ini + '&data_fim=' + fim)
-            .then(function (r) { return r.json(); })
-            .then(function (d) {
-                if (!d.ok) {
-                    box.innerHTML = '<span style="color:#b91c1c">' + (d.erro || 'erro') + '</span>';
-                    return;
-                }
-                var fmt = { minimumFractionDigits: 2, maximumFractionDigits: 2 },
-                    h = '<table class="tabela" style="max-width:640px;font-size:.85rem;margin-bottom:4px">' +
-                        '<thead><tr><th>Centro de custo</th><th style="width:70px">Base</th>' +
-                        '<th class="col-valor">Total Geral</th></tr></thead><tbody>';
-                d.rows.forEach(function (r) {
-                    h += '<tr><td>' + r.rotulo + '</td><td>' + r.base + '</td>' +
-                        '<td class="col-valor">' + r.saldo.toLocaleString('pt-BR', fmt) + '</td></tr>';
-                });
-                h += '</tbody><tfoot><tr><td></td><td></td><td class="col-valor"><strong>' +
-                    d.total.toLocaleString('pt-BR', fmt) + '</strong></td></tr></tfoot></table>';
-                box.innerHTML = h;
-            })
-            .catch(function () {
-                box.innerHTML = '<span style="color:#b91c1c">falha ao carregar centros</span>';
-            });
-    }
-    form.querySelectorAll('tr[data-gid]').forEach(function (tr) {
-        tr.addEventListener('click', function (ev) {
-            if (ev.target.closest('input,select,button,a,label,.fcs-grip')) { return; }
-            var det = form.querySelector('.fcs-av-row[data-grupo="' + tr.dataset.gid + '"]');
-            if (!det) { return; }
-            det.hidden = !det.hidden;
-            if (!det.hidden) { fcsCarregarCentros(det); }
-        });
-    });
-    // botao Avulso abre o mesmo detalhe (roda depois do toggle existente)
-    form.querySelectorAll('.fcs-av-btn').forEach(function (b) {
-        b.addEventListener('click', function () {
-            var det = form.querySelector('.fcs-av-row[data-grupo="' + b.dataset.grupo + '"]');
-            if (det && !det.hidden) { fcsCarregarCentros(det); }
         });
     });
     form.querySelectorAll('.fcs-av').forEach(function (inp) {

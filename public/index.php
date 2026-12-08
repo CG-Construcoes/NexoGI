@@ -75,6 +75,9 @@ $ROTAS_TELA = [
     'dre-mes' => 'dre-mes',
     'atividades' => 'atividades',
     'atividade' => 'atividades',
+    'atividade/status' => 'atividades',
+    'atividade/cor' => 'atividades',
+    'atividade/vinculos' => 'atividades',
     'ultimas-compras' => 'ultimas-compras',
     'ultimas-compras/busca' => 'ultimas-compras',
     'ultimas-compras/itens' => 'ultimas-compras',
@@ -1098,7 +1101,7 @@ switch ($rota) {
         if (!empty($_GET['ajax_centros'])) {
             header('Content-Type: application/json; charset=utf-8');
             try {
-                exigir_tela('fluxo-caixa', 'consultar');
+                exigir_tela('acompanhamentofinanceiro', 'consultar');
                 $gid = (int) ($_GET['grupo'] ?? 0);
                 $ini = trim((string) ($_GET['data_ini'] ?? ''));
                 $fim = trim((string) ($_GET['data_fim'] ?? ''));
@@ -1123,7 +1126,7 @@ switch ($rota) {
             }
             // Setas de ordenacao (acao=mover) — nao precisam de periodo.
             if (($_POST['acao'] ?? '') === 'mover') {
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 fcs_mover((int) ($_POST['id'] ?? 0), (string) ($_POST['dir'] ?? ''));
                 if (!empty($_POST['ajax'])) {
                     header('Content-Type: application/json; charset=utf-8');
@@ -1134,7 +1137,7 @@ switch ($rota) {
             }
             // Arrastar e soltar: recebe a ordem completa das linhas.
             if (($_POST['acao'] ?? '') === 'reordenar') {
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 fcs_reordenar((array) ($_POST['ordem'] ?? []));
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['ok' => true]);
@@ -1143,14 +1146,14 @@ switch ($rota) {
             // Checkbox Exibir (item 3): liga/desliga a visibilidade do
             // grupo em TODOS os itens — tela, totais e recalculo.
             if (($_POST['acao'] ?? '') === 'exibir') {
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 fcs_exibir_definir((int) ($_POST['id'] ?? 0), !empty($_POST['v']));
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['ok' => true]);
                 exit;
             }
             if (($_POST['acao'] ?? '') === 'exibir_todos') {
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 fcs_exibir_todos(!empty($_POST['v']));
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['ok' => true]);
@@ -1161,7 +1164,7 @@ switch ($rota) {
             // linearmente — delta propaga igual no saldo e nas 3 projecoes).
             if (!empty($_POST['ajax']) && ($_POST['acao'] ?? '') === 'salvar_avulso') {
                 header('Content-Type: application/json; charset=utf-8');
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 $aid = (int) ($_POST['avulso_id'] ?? 0);
                 $vTxt = trim((string) ($_POST['valor'] ?? ''));
                 try {
@@ -1265,7 +1268,7 @@ switch ($rota) {
             // Recalculo do item 5 (contas a pagar) — dispara so pelo Atualizar.
             if (!empty($_POST['ajax']) && ($_POST['acao'] ?? '') === 'pagar') {
                 header('Content-Type: application/json; charset=utf-8');
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 set_time_limit(600);
                 // libera o lock da sessao p/ o fetch das dicas nao ficar bloqueado
                 session_write_close();
@@ -1293,7 +1296,7 @@ switch ($rota) {
                     echo json_encode(['ok' => false, 'erro' => 'Parametros invalidos.']);
                     exit;
                 }
-                exigir_tela('fluxo-caixa', 'alterar');
+                exigir_tela('acompanhamentofinanceiro', 'alterar');
                 set_time_limit(600); // a proc roda 2x por centro do grupo
                 // libera o lock da sessao p/ o fetch das dicas nao ficar bloqueado
                 session_write_close();
@@ -1324,7 +1327,7 @@ switch ($rota) {
             if (!$ids) {
                 // Nada a calcular: o botao recalcula o item 5
                 // (quem pode alterar) e abre o resumo.
-                if (usuario_pode('fluxo-caixa', 'alterar')) {
+                if (usuario_pode('acompanhamentofinanceiro', 'alterar')) {
                     set_time_limit(600);
                     fcs_pagar_calcular_salvar(fcs_listar());
                     fcs_aportes_calcular_salvar();
@@ -1351,7 +1354,7 @@ switch ($rota) {
                 }
                 fcs_salvar_avulsos($avFlat);
                 if ($ids) {
-                    exigir_tela('fluxo-caixa', 'alterar');
+                    exigir_tela('acompanhamentofinanceiro', 'alterar');
                     set_time_limit(600); // a proc roda 2x por centro do grupo
                     $r = fcs_atualizar_saldos(array_values($ids), $ini, $fim, $avPost);
                     fcs_pagar_calcular_salvar(fcs_listar());
@@ -1379,7 +1382,7 @@ switch ($rota) {
             $nVis = count($grupos);
         }
         render('fluxo_caixa', ['titulo' => 'Acompanhamento Financeiro',
-            'active' => 'fluxo-caixa', 'aviso' => consumir_aviso(),
+            'active' => 'acompanhamentofinanceiro', 'aviso' => consumir_aviso(),
             'grupos' => $grupos, // a tela de filtro lista todos; o Exibir so oculta do relatorio
             'temOcultos' => $nVis !== count($grupos),
             'fcPag' => fcs_pagar_salvo($grupos),
@@ -1397,7 +1400,7 @@ switch ($rota) {
             'ocupadosGrupos' => usuario_pode('fluxo-caixa-grupos', 'alterar')
                 ? array_map(static fn($r) => (int) $r['FCGrupo_Id'],
                           fc_centros_em_grupos()) : [],
-            'podeAtualizar' => usuario_pode('fluxo-caixa', 'alterar')]);
+            'podeAtualizar' => usuario_pode('acompanhamentofinanceiro', 'alterar')]);
         break;
 
     case 'fluxo-caixa/imprimir':
@@ -1448,7 +1451,7 @@ switch ($rota) {
             explode(',', (string) ($_GET['att'] ?? ''))));
         $grupos = fcs_listar();
         render('fluxo_caixa_resumo', ['titulo' => 'Acompanhamento Financeiro',
-            'active' => 'fluxo-caixa', 'aviso' => consumir_aviso(),
+            'active' => 'acompanhamentofinanceiro', 'aviso' => consumir_aviso(),
             'grupos' => fcs_grupos_visiveis($grupos),
             // le so o ultimo quadro calculado; grupos zerados ficam ocultos
             'fcPag' => fcs_pagar_sem_zeros(fcs_pagar_salvo($grupos)),
