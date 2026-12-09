@@ -72,9 +72,17 @@ function rarg_seq_range(PDO $pdo, string $tabela, string $range): int
  *  (SequenciaisRangeLiberados), senao o range normal. */
 function rarg_seq_range_ex(PDO $pdo, string $tabela, string $range): int
 {
+    // real: numero liberado so volta a valer se > 1 (1 nunca reutiliza)
+    if (rarg_proc_ok($pdo, 'spGeraSequenciaRangeEx')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequenciaRangeEx "
+            . $pdo->quote($tabela) . ", " . $pdo->quote($range)
+            . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT TOP 1 Seq_Numero FROM SequenciaisRangeLiberados
         WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ? AND RTRIM(Seq_Range) = ?
+          AND Seq_Numero > 1
         ORDER BY Seq_Numero");
     $q->execute([$tabela, $range]);
     $n = $q->fetchColumn();
