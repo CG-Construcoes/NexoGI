@@ -82,7 +82,7 @@ const MODULES = [
         ['slug' => 'dev-tabelas',     'nome' => 'Tabelas Gerais',                    'pronto' => true],
         ['slug' => 'dev-precos',      'nome' => 'Histórico de Preços por Fornecedor', 'pronto' => true],
     ]],
-    ['nome' => 'Desenvolvimento', 'icone' => '🛠️', 'beta' => true, 'itens' => [
+    ['nome' => 'Desenvolvimento', 'icone' => '🛠️', 'itens' => [
         ['slug' => 'dev-kanban',      'nome' => 'Gestor de Tarefas', 'pronto' => true],
         ['slug' => 'dev-evolucao',    'nome' => 'Evolução Semanal',  'pronto' => true],
         ['slug' => 'dev-apresentacao','nome' => 'Apresentação',      'pronto' => true],

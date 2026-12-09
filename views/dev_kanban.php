@@ -34,7 +34,7 @@
 .dkb .links a:hover {text-decoration:underline}
 /* modal */
 .dkb .mback {position:fixed;inset:0;background:rgba(15,41,66,.45);display:none;
-    align-items:flex-start;justify-content:center;z-index:60;padding:30px 12px}
+    align-items:center;justify-content:center;z-index:60;padding:12px}
 .dkb .mback.on {display:flex}
 .dkb .modal {background:#fff;border-radius:8px;width:640px;max-width:100%;
     max-height:90vh;overflow:auto;padding:16px 18px;position:relative}
@@ -77,18 +77,87 @@
     color:#1d4ed8}
 .dkb .mmsg {font-size:12px;font-weight:700;margin-top:8px;min-height:15px}
 .dkb .mmsg.ok {color:#15803d}.dkb .mmsg.erro {color:#b91c1c}
+/* prioridade */
+.dkb .chip.pri-Baixa {background:#e2e8f0;color:#475569}
+.dkb .chip.pri-Media {background:#dbeafe;color:#1d4ed8}
+.dkb .chip.pri-Alta {background:#ffedd5;color:#c2410c}
+.dkb .chip.pri-Critica {background:#fecaca;color:#b91c1c}
+.dkb .chip.etq {background:#f3e8ff;color:#7e22ce}
+.dkb .chip.trf {background:#ecfccb;color:#4d7c0f}
+/* tooltip do hover: ultimos 3 eventos do card */
+.dkb-tip {position:fixed;z-index:80;background:#fff;border:1px solid #a8bdd0;
+    border-radius:7px;box-shadow:0 6px 18px rgba(15,41,66,.25);padding:8px 10px;
+    max-width:300px;pointer-events:none;display:none;font-size:11px;color:#33475c}
+.dkb-tip .tip-t {font-weight:700;color:#172b45;margin-bottom:4px;font-size:11.5px}
+.dkb-tip .ev {padding:1.5px 0;border-top:1px dashed #e2e8f0}
+.dkb-tip .ev:first-of-type {border-top:none}
+.dkb-tip .dh {color:#8fa3b8;font-size:10px;margin-right:5px}
+.dkb-tip .vazio {color:#8fa3b8;font-style:italic}
+/* checklist de tarefas no modal */
+.dkb .tarefas {margin-top:6px}
+.dkb .tarefa {display:flex;align-items:center;gap:7px;padding:3px 4px;
+    border-radius:5px;font-size:12.5px}
+.dkb .tarefa:hover {background:#f1f5f9}
+.dkb .tarefa input[type=checkbox] {width:15px;height:15px;accent-color:#2563eb;
+    cursor:pointer;margin:0}
+.dkb .tarefa .tx {flex:1}
+.dkb .tarefa.feita .tx {text-decoration:line-through;color:#8fa3b8}
+.dkb .tarefa .del {border:none;background:none;color:#b91c1c;font-size:14px;
+    cursor:pointer;padding:0 3px;visibility:hidden}
+.dkb .tarefa:hover .del {visibility:visible}
+.dkb .tarefas-add {display:flex;gap:6px;margin-top:4px}
+.dkb .tarefas-add input {flex:1;border:1px solid #a8bdd0;border-radius:5px;
+    padding:4px 8px;font-size:12.5px;font-family:inherit}
+.dkb .tarefas-add button {height:26px;padding:0 10px;font-size:12px;font-weight:700;
+    border-radius:6px;cursor:pointer;border:1px solid #1d4ed8;background:#fff;
+    color:#1d4ed8}
+/* descricao em markdown */
+.dkb .desc-tabs {display:flex;gap:4px;margin:8px 0 3px}
+.dkb .desc-tabs button {border:1px solid #a8bdd0;background:#fff;color:#33475c;
+    font-size:10.5px;font-weight:700;text-transform:uppercase;border-radius:5px;
+    padding:2px 10px;cursor:pointer}
+.dkb .desc-tabs button.on {background:#2563eb;border-color:#2563eb;color:#fff}
+.dkb .desc-md {border:1px solid #dbe4ee;border-radius:6px;background:#f8fafc;
+    padding:8px 10px;font-size:12.5px;min-height:70px;display:none}
+.dkb .desc-md h1,.dkb .desc-md h2,.dkb .desc-md h3 {margin:6px 0 3px;
+    font-size:13px;color:#172b45}
+.dkb .desc-md ul {margin:3px 0 3px 18px;padding:0}
+.dkb .desc-md code {background:#e2e8f0;border-radius:3px;padding:0 4px;
+    font-size:11.5px}
+.dkb .desc-md blockquote {border-left:3px solid #a8bdd0;margin:4px 0;
+    padding:2px 8px;color:#5d7185}
+.dkb .desc-md a {color:#1d4ed8}
+/* arquivados */
+.dkb .arq-toggle {font-size:12px;color:#33475c;display:flex;gap:6px;
+    align-items:center;cursor:pointer}
+.dkb .arq-sec {margin-top:10px;border-top:1px dashed #a8bdd0;padding-top:8px}
+.dkb .arq-sec h4 {margin:0 0 6px;font-size:11.5px;color:#5d7185;
+    text-transform:uppercase;letter-spacing:.4px}
+.dkb .arq-sec .cards {display:flex;flex-direction:column;gap:7px;
+    max-width:520px}
+.dkb .card.arquivado {opacity:.72;background:#f1f5f9}
+.dkb .macao .arq {background:#fff;color:#92400e;border-color:#92400e}
+.dkb input:disabled,.dkb textarea:disabled,.dkb select:disabled {
+    background:#f1f5f9;color:#5d7185}
 </style>
 <div class="dkb">
     <div class="nota">Quadro de desenvolvimento do NexoGI — arraste os cards entre
         as colunas. Clique no card para editar, anexar prints e ver o histórico.</div>
     <div class="topo">
         <button class="novo" type="button" id="dkb-novo">+ Novo card</button>
+        <label class="arq-toggle"><input type="checkbox" id="dkb-mostr-arq">
+            Arquivados <span id="dkb-arq-n"></span></label>
         <div class="links">
             <a href="/dev-evolucao">Evolução semanal →</a>
             <a href="/dev-apresentacao">Gerar apresentação →</a>
         </div>
     </div>
     <div class="board" id="dkb-board"></div>
+    <div class="arq-sec" id="dkb-arq" hidden>
+        <h4>Arquivados</h4>
+        <div class="cards" id="dkb-arq-cards"></div>
+    </div>
+    <div class="dkb-tip" id="dkb-tip"></div>
     <div class="mback" id="dkb-mback">
     <div class="modal">
         <button class="mclose" type="button" id="dkb-mclose">×</button>
@@ -97,7 +166,13 @@
         <label>Título</label>
         <input type="text" id="dkb-f-titulo" maxlength="200">
         <label>Descrição</label>
-        <textarea id="dkb-f-desc"></textarea>
+        <div class="desc-tabs">
+            <button type="button" id="dkb-desc-edt" class="on">Editar</button>
+            <button type="button" id="dkb-desc-ver">Visualizar</button>
+        </div>
+        <textarea id="dkb-f-desc"
+            placeholder="Aceita **negrito**, *itálico*, `código`, listas com '-' e [links](url)"></textarea>
+        <div class="desc-md" id="dkb-desc-md"></div>
         <div class="mrow">
             <div>
                 <label>Área / Módulo</label>
@@ -116,6 +191,24 @@
                 <label>Prazo</label>
                 <input type="date" id="dkb-f-prazo">
             </div>
+            <div>
+                <label>Prioridade</label>
+                <select id="dkb-f-prio"></select>
+            </div>
+            <div>
+                <label>Etiquetas (vírgulas)</label>
+                <input type="text" id="dkb-f-etq" maxlength="200"
+                       placeholder="urgente, backend...">
+            </div>
+        </div>
+        <div class="tarefas" id="dkb-trf-bloco" style="display:none">
+            <label>Checklist de tarefas</label>
+            <div id="dkb-tarefas"></div>
+            <div class="tarefas-add">
+                <input type="text" id="dkb-f-tarefa" maxlength="300"
+                       placeholder="Nova subtarefa... (Enter adiciona)">
+                <button type="button" id="dkb-trf-add">+</button>
+            </div>
         </div>
         <label>Ganho esperado (aparece na apresentação)</label>
         <input type="text" id="dkb-f-ganho" maxlength="300">
@@ -127,6 +220,7 @@
         <div class="macao">
             <button class="salvar" type="button" id="dkb-salvar">Salvar</button>
             <button class="sec" type="button" id="dkb-fechar">Fechar</button>
+            <button class="arq" type="button" id="dkb-arquivar" style="display:none">Arquivar</button>
             <button class="exc" type="button" id="dkb-excluir" style="display:none">Excluir</button>
         </div>
         <div class="mmsg" id="dkb-mmsg"></div>
@@ -149,6 +243,39 @@ let cards = DKB.cards;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
     c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EDIT = !!DKB.podeEditar;
+let ARQUIVADOS = DKB.arquivados || [];
+
+/* markdown minimo da descricao (escapa antes — nunca injeta HTML cru) */
+function mdRender(src) {
+    let h = esc(src || '');
+    h = h.replace(/^### (.*)$/gm, '<h3>$1</h3>')
+         .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+         .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+         .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+         .replace(/\*([^*\n]+)\*/g, '<i>$1</i>')
+         .replace(/`([^`]+)`/g, '<code>$1</code>')
+         .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+         .replace(/\[([^\]]+)\]\((https?:[^\s)]+)\)/g,
+                  '<a href="$2" target="_blank" rel="noopener">$1</a>')
+         .replace(/^&gt; (.*)$/gm, '<blockquote>$1</blockquote>');
+    h = h.split(/\n(?=(?:- |\\* ))/).map(part =>
+        /^\s*(?:- |\* )/m.test(part)
+            ? '<ul>' + part.split('\n').map(l =>
+                /^\s*(?:- |\* )(.*)$/.test(l)
+                    ? '<li>' + l.replace(/^\s*(?:- |\* )/, '') + '</li>' : l)
+              .join('') + '</ul>' : part).join('\n');
+    return h.replace(/\n/g, '<br>');
+}
+
+/* texto de um evento (timeline + tooltip) */
+function fmtEvento(e) {
+    let txt = e.Texto || '';
+    if (e.Tipo === 'coluna') txt = `${e.DeValor} → ${e.ParaValor}`;
+    else if (e.Tipo === 'campo' && e.DeValor !== null)
+        txt = `alterado: ${e.DeValor} → ${e.ParaValor}`;
+    return txt;
+}
 
 function fmtData(s) {
     s = (s || '').substring(0, 10);
@@ -157,6 +284,12 @@ function fmtData(s) {
 
 function cardHtml(c) {
     const chips = [`<span class="chip tipo">${esc(c.Tipo)}</span>`];
+    const pri = c.Prioridade || 'Media';
+    if (pri !== 'Media') chips.push(`<span class="chip pri-${pri}">${esc(pri)}</span>`);
+    (c.Etiquetas || '').split(',').map(t => t.trim()).filter(Boolean)
+        .forEach(t => chips.push(`<span class="chip etq">${esc(t)}</span>`));
+    if (+c.TarefasTot > 0)
+        chips.push(`<span class="chip trf">✓ ${c.TarefasFeitas}/${c.TarefasTot}</span>`);
     if (c.Area) chips.push(`<span class="chip">${esc(c.Area)}</span>`);
     if (+c.Anexos > 0) chips.push(`<span class="chip anx">📷 ${c.Anexos}</span>`);
     const stDt = c.Coluna === 'Concluido' ? c.ConcluidoEm
@@ -199,14 +332,71 @@ function render() {
         board.appendChild(div);
     }
     board.querySelectorAll('.card').forEach(el => {
-        el.addEventListener('dragstart', e => {
-            el.classList.add('drag');
-            e.dataTransfer.setData('text/plain', el.dataset.id);
-        });
-        el.addEventListener('dragend', () => el.classList.remove('drag'));
+        if (EDIT) {
+            el.addEventListener('dragstart', e => {
+                el.classList.add('drag');
+                e.dataTransfer.setData('text/plain', el.dataset.id);
+            });
+            el.addEventListener('dragend', () => el.classList.remove('drag'));
+        } else {
+            el.draggable = false;
+            el.style.cursor = 'default';
+        }
         el.addEventListener('click', () => abrirCard(+el.dataset.id));
+        bindTip(el);
     });
+    // arquivados (somente leitura + tooltip)
+    const arqSec = document.getElementById('dkb-arq');
+    document.getElementById('dkb-arq-n').textContent =
+        ARQUIVADOS.length ? `(${ARQUIVADOS.length})` : '';
+    const mostrar = document.getElementById('dkb-mostr-arq').checked;
+    arqSec.hidden = !mostrar || !ARQUIVADOS.length;
+    if (!arqSec.hidden) {
+        document.getElementById('dkb-arq-cards').innerHTML =
+            ARQUIVADOS.map(c => cardHtml(c)
+                .replace('class="card"', 'class="card arquivado"')).join('');
+        document.querySelectorAll('#dkb-arq-cards .card').forEach(el => {
+            el.draggable = false;
+            el.addEventListener('click', () => abrirCard(+el.dataset.id));
+            bindTip(el);
+        });
+    }
 }
+
+/* tooltip: ultimas 3 atividades do card no hover */
+const tip = document.getElementById('dkb-tip');
+function findCard(id) {
+    for (const c of COLS)
+        for (const x of (cards[c] || [])) if (+x.Card_Id === id) return x;
+    return ARQUIVADOS.find(x => +x.Card_Id === id) || null;
+}
+function bindTip(el) {
+    el.addEventListener('mouseenter', () => {
+        const c = findCard(+el.dataset.id);
+        if (!c) return;
+        const evs = c.Ultimos || [];
+        tip.innerHTML = `<div class="tip-t">${esc(c.Titulo)}</div>` +
+            (evs.length
+                ? evs.map(e => {
+                    const dh = (e.DhEvento || '').replace('T',' ').substring(5,16);
+                    return `<div class="ev"><span class="dh">${esc(dh)}</span>` +
+                        esc(fmtEvento(e)) +
+                        (e.UsuarioNome ? ' · ' + esc(e.UsuarioNome) : '') + '</div>';
+                  }).join('')
+                : '<div class="vazio">Sem atividades registradas.</div>');
+        tip.style.display = 'block';
+        const r = el.getBoundingClientRect(), tw = 300;
+        let x = r.right + 8, y = r.top;
+        if (x + tw > innerWidth - 8) x = r.left - tw - 8;
+        if (x < 8) x = 8;
+        y = Math.min(y, innerHeight - tip.offsetHeight - 10);
+        tip.style.left = x + 'px'; tip.style.top = Math.max(8, y) + 'px';
+    });
+    el.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    el.addEventListener('dragstart', () => { tip.style.display = 'none'; });
+}
+document.getElementById('dkb-mostr-arq')
+    .addEventListener('change', render);
 
 function onDrop(e) {
     e.preventDefault();
@@ -252,15 +442,25 @@ document.getElementById('dkb-mclose').onclick = fechar;
 document.getElementById('dkb-fechar').onclick = fechar;
 mb.addEventListener('click', e => { if (e.target === mb) fechar(); });
 
+if (!EDIT) document.getElementById('dkb-novo').style.display = 'none';
+const selPrio = document.getElementById('dkb-f-prio');
+selPrio.innerHTML = (DKB.prioridades || ['Media'])
+    .map(p => `<option>${esc(p)}</option>`).join('');
+
 document.getElementById('dkb-novo').onclick = () => {
     document.getElementById('dkb-mtit').textContent = 'Novo card';
     document.getElementById('dkb-f-id').value = '';
-    for (const f of ['titulo','desc','area','resp','ganho','prazo','evento'])
+    for (const f of ['titulo','desc','area','resp','ganho','prazo','evento','etq','tarefa'])
         document.getElementById('dkb-f-' + f).value = '';
+    selPrio.value = 'Media';
     document.getElementById('dkb-ev-bloco').style.display = 'none';
     document.getElementById('dkb-anx-bloco').style.display = 'none';
     document.getElementById('dkb-excluir').style.display = 'none';
+    document.getElementById('dkb-arquivar').style.display = 'none';
     document.getElementById('dkb-tl').style.display = 'none';
+    document.getElementById('dkb-trf-bloco').style.display = 'none';
+    document.getElementById('dkb-tarefas').innerHTML = '';
+    mostrarDescEdt();
     mb.classList.add('on');
 };
 
@@ -277,14 +477,106 @@ async function abrirCard(id) {
     document.getElementById('dkb-f-resp').value = c.Responsavel || '';
     document.getElementById('dkb-f-ganho').value = c.Ganho || '';
     document.getElementById('dkb-f-prazo').value = (c.Prazo || '').substring(0, 10);
-    document.getElementById('dkb-ev-bloco').style.display = '';
+    selPrio.value = c.Prioridade || 'Media';
+    document.getElementById('dkb-f-etq').value = c.Etiquetas || '';
+    document.getElementById('dkb-ev-bloco').style.display = EDIT ? '' : 'none';
     document.getElementById('dkb-f-evento').value = '';
-    document.getElementById('dkb-anx-bloco').style.display = '';
-    document.getElementById('dkb-excluir').style.display = '';
+    document.getElementById('dkb-anx-bloco').style.display = EDIT ? '' : 'none';
+    document.getElementById('dkb-excluir').style.display = EDIT ? '' : 'none';
+    const btnArq = document.getElementById('dkb-arquivar');
+    btnArq.style.display = EDIT ? '' : 'none';
+    btnArq.textContent = +c.Arquivado ? 'Desarquivar' : 'Arquivar';
+    btnArq.dataset.arq = +c.Arquivado ? '0' : '1';
+    document.getElementById('dkb-trf-bloco').style.display = '';
+    renderTarefas(c.Tarefas);
     renderAnexos(c.anexos || []);
     renderTimeline(c.eventos || []);
+    mostrarDescEdt();
+    // leitura: trava campos quando o usuario so tem consulta
+    for (const f of ['titulo','desc','area','resp','ganho','prazo','etq','tipo'])
+        document.getElementById('dkb-f-' + f).disabled = !EDIT;
+    selPrio.disabled = !EDIT;
+    document.getElementById('dkb-salvar').style.display = EDIT ? '' : 'none';
     mb.classList.add('on');
 }
+
+/* descricao: aba editar/visualizar (markdown) */
+function mostrarDescEdt() {
+    document.getElementById('dkb-f-desc').style.display = '';
+    document.getElementById('dkb-desc-md').style.display = 'none';
+    document.getElementById('dkb-desc-edt').classList.add('on');
+    document.getElementById('dkb-desc-ver').classList.remove('on');
+}
+document.getElementById('dkb-desc-edt').onclick = mostrarDescEdt;
+document.getElementById('dkb-desc-ver').onclick = () => {
+    document.getElementById('dkb-desc-md').innerHTML =
+        mdRender(document.getElementById('dkb-f-desc').value);
+    document.getElementById('dkb-f-desc').style.display = 'none';
+    document.getElementById('dkb-desc-md').style.display = '';
+    document.getElementById('dkb-desc-ver').classList.add('on');
+    document.getElementById('dkb-desc-edt').classList.remove('on');
+};
+
+/* checklist de tarefas no modal */
+function renderTarefas(json) {
+    let t = [];
+    try { t = JSON.parse(json || '[]') || []; } catch (e) {}
+    const box = document.getElementById('dkb-tarefas');
+    box.innerHTML = t.map(x =>
+        `<div class="tarefa ${x.feito ? 'feita' : ''}">
+            <input type="checkbox" data-t="${x.id}" ${x.feito ? 'checked' : ''}
+                ${EDIT ? '' : 'disabled'}>
+            <span class="tx">${esc(x.texto)}</span>
+            ${EDIT ? `<button type="button" class="del" data-t="${x.id}">×</button>` : ''}
+         </div>`).join('');
+    box.querySelectorAll('input[type=checkbox]').forEach(cb =>
+        cb.onchange = () => tarefaAcao('toggle', +cb.dataset.t));
+    box.querySelectorAll('.del').forEach(b =>
+        b.onclick = () => tarefaAcao('del', +b.dataset.t));
+}
+async function tarefaAcao(op, tarefaId, texto) {
+    const id = document.getElementById('dkb-f-id').value;
+    if (!id) return;
+    const urls = {add: URL.tarefaAdd, toggle: URL.tarefaToggle, del: URL.tarefaDel};
+    const fd = new FormData();
+    fd.append('id', id); fd.append('tarefa', tarefaId);
+    if (texto) fd.append('texto', texto);
+    const r = await fetch(urls[op], {method:'POST', body:fd})
+        .then(x=>x.json()).catch(()=>null);
+    if (!r || !r.ok) { alert(r && r.msg ? r.msg : 'Falha na tarefa.'); abrirCard(+id); return; }
+    // atualiza card em memoria (chip x/y) e reabre modal
+    const g = await fetch(URL.get + '?id=' + id).then(x=>x.json()).catch(()=>null);
+    if (g && g.ok) syncCardMemoria(g.card);
+    abrirCard(+id);
+}
+document.getElementById('dkb-trf-add').onclick = () => {
+    const inp = document.getElementById('dkb-f-tarefa');
+    if (inp.value.trim()) { tarefaAcao('add', 0, inp.value.trim()); inp.value = ''; }
+};
+document.getElementById('dkb-f-tarefa').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('dkb-trf-add').click(); }
+});
+
+function syncCardMemoria(c) {
+    for (const col of COLS) {
+        const i = (cards[col] || []).findIndex(x => +x.Card_Id === +c.Card_Id);
+        if (i >= 0) { cards[col][i] = Object.assign(cards[col][i], c); render(); return; }
+    }
+    const i = ARQUIVADOS.findIndex(x => +x.Card_Id === +c.Card_Id);
+    if (i >= 0) { ARQUIVADOS[i] = Object.assign(ARQUIVADOS[i], c); render(); }
+}
+
+/* arquivar / desarquivar */
+document.getElementById('dkb-arquivar').onclick = async () => {
+    const id = document.getElementById('dkb-f-id').value;
+    const arq = document.getElementById('dkb-arquivar').dataset.arq;
+    if (!id || !confirm(arq === '1' ? 'Arquivar este card?' : 'Voltar o card ao quadro?'))
+        return;
+    const fd = new FormData(); fd.append('id', id); fd.append('arq', arq);
+    const r = await fetch(URL.arquivar, {method:'POST', body:fd}).then(x=>x.json());
+    if (r.ok) location.reload();
+    else alert(r && r.msg ? r.msg : 'Falha ao arquivar.');
+};
 
 function renderAnexos(lista) {
     document.getElementById('dkb-anexos').innerHTML = lista.map(a =>
@@ -324,6 +616,8 @@ async function salvar() {
     fd.append('responsavel', document.getElementById('dkb-f-resp').value);
     fd.append('ganho', document.getElementById('dkb-f-ganho').value);
     fd.append('prazo', document.getElementById('dkb-f-prazo').value);
+    fd.append('prioridade', selPrio.value);
+    fd.append('etiquetas', document.getElementById('dkb-f-etq').value);
     const r = await fetch(id ? URL.salvar : URL.criar,
         {method:'POST', body:fd}).then(x=>x.json()).catch(()=>null);
     if (!r || !r.ok) {

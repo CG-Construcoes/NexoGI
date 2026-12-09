@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 const DEVK_COLUNAS = ['Backlog', 'A Fazer', 'Em Andamento', 'Em Teste', 'Concluido'];
 const DEVK_TIPOS   = ['Tela', 'Rotina', 'Melhoria', 'Bugfix', 'Infra'];
+const DEVK_PRIORIDADES = ['Baixa', 'Media', 'Alta', 'Critica'];
 // coluna -> campo de data que ela carimba ao entrar
 const DEVK_DATAS = [
     'A Fazer'      => 'AFazerEm',
@@ -49,19 +50,54 @@ function devk_log(int $cardId, string $tipo, ?string $texto = null,
         [$cardId, devk_eu_id(), $tipo, $texto, $de, $para]);
 }
 
-/** Cards ativos agrupados por coluna, ordenados por Ordem/Id. */
+/** Cards ativos agrupados por coluna + arquivados; cada card traz os
+ *  ultimos 3 eventos (tooltip do hover) e o progresso das tarefas. */
 function devk_listar(): array
 {
     $cols = array_fill_keys(DEVK_COLUNAS, []);
-    $rows = query("SELECT c.*, (SELECT COUNT(*) FROM msoft.Dev_CardAnexo x WHERE x.Card_Id = c.Card_Id) AS Anexos
-                   FROM msoft.Dev_Card c
-                   WHERE c.Excluido = 0
-                   ORDER BY c.Coluna, c.Ordem, c.Card_Id");
-    foreach ($rows as $r) {
+    $sel = "SELECT c.*, (SELECT COUNT(*) FROM msoft.Dev_CardAnexo x WHERE x.Card_Id = c.Card_Id) AS Anexos
+            FROM msoft.Dev_Card c WHERE c.Excluido = 0";
+    $ativos = query("$sel AND c.Arquivado = 0 ORDER BY c.Coluna, c.Ordem, c.Card_Id");
+    $arq = query("$sel AND c.Arquivado = 1 ORDER BY c.ArquivadoEm DESC, c.Card_Id");
+    $ultimos = devk_ultimos_eventos(array_map(
+        static fn (array $r): int => (int) $r['Card_Id'],
+        array_merge($ativos, $arq)));
+    $enr = static function (array $r) use ($ultimos): array {
+        $r['Ultimos'] = $ultimos[(int) $r['Card_Id']] ?? [];
+        $t = devk_tarefas((string) ($r['Tarefas'] ?? ''));
+        $r['TarefasTot'] = count($t);
+        $r['TarefasFeitas'] = count(array_filter($t,
+            static fn (array $x): bool => !empty($x['feito'])));
+        return $r;
+    };
+    foreach ($ativos as $r) {
         $col = in_array($r['Coluna'], DEVK_COLUNAS, true) ? $r['Coluna'] : 'Backlog';
-        $cols[$col][] = $r;
+        $cols[$col][] = $enr($r);
     }
-    return $cols;
+    return ['cols' => $cols, 'arq' => array_map($enr, $arq)];
+}
+
+/** Ultimos 3 eventos por card (id => [eventos]). */
+function devk_ultimos_eventos(array $ids): array
+{
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    if (!$ids) {
+        return [];
+    }
+    $rows = query('SELECT * FROM (
+            SELECT e.Card_Id, e.Tipo, e.Texto, e.DeValor, e.ParaValor,
+                   e.DhEvento, u.Nome AS UsuarioNome,
+                   ROW_NUMBER() OVER (PARTITION BY e.Card_Id
+                                      ORDER BY e.Evento_Id DESC) AS rn
+            FROM msoft.Dev_CardEvento e
+            LEFT JOIN msoft.Usuarios u ON u.Id = e.Usuario_Id
+            WHERE e.Card_Id IN (' . implode(',', $ids) . ')
+        ) t WHERE t.rn <= 3 ORDER BY t.Card_Id, t.rn');
+    $por = [];
+    foreach ($rows as $r) {
+        $por[(int) $r['Card_Id']][] = $r;
+    }
+    return $por;
 }
 
 /** Um card + eventos + lista de anexos (sem o binario). */
@@ -107,6 +143,97 @@ function devk_tipo(string $t): string
     return in_array($t, DEVK_TIPOS, true) ? $t : 'Tela';
 }
 
+function devk_prioridade(string $p): string
+{
+    return in_array($p, DEVK_PRIORIDADES, true) ? $p : 'Media';
+}
+
+/* ---------------- subtarefas (checklist JSON em Dev_Card.Tarefas) ------
+ * Formato: [{"id":N,"texto":"...","feito":0}] — JSON porque o login do
+ * app nao tem CREATE TABLE no CGGestao; o cascade vem gratis com o card. */
+
+function devk_tarefas(string $json): array
+{
+    $t = json_decode($json, true);
+    return is_array($t) ? array_values($t) : [];
+}
+
+function devk_tarefa_add(int $id, string $texto): void
+{
+    $texto = trim($texto);
+    if ($texto === '') {
+        throw new InvalidArgumentException('Informe a tarefa.');
+    }
+    $ant = devk_get($id);
+    if (!$ant) {
+        throw new RuntimeException('Card não encontrado.');
+    }
+    $t = devk_tarefas((string) ($ant['Tarefas'] ?? ''));
+    $t[] = ['id' => ($t ? max(array_column($t, 'id')) : 0) + 1,
+            'texto' => mb_substr($texto, 0, 300), 'feito' => 0];
+    execute('UPDATE msoft.Dev_Card SET Tarefas = ? WHERE Card_Id = ?',
+        [json_encode($t, JSON_UNESCAPED_UNICODE), $id]);
+    devk_log($id, 'tarefa', 'Tarefa criada: ' . mb_substr($texto, 0, 80));
+}
+
+function devk_tarefa_toggle(int $id, int $tarefaId): void
+{
+    $ant = devk_get($id);
+    if (!$ant) {
+        throw new RuntimeException('Card não encontrado.');
+    }
+    $t = devk_tarefas((string) ($ant['Tarefas'] ?? ''));
+    $mudou = false;
+    foreach ($t as &$x) {
+        if ((int) ($x['id'] ?? 0) === $tarefaId) {
+            $x['feito'] = empty($x['feito']) ? 1 : 0;
+            $mudou = $x;
+            break;
+        }
+    }
+    unset($x);
+    if (!$mudou) {
+        throw new RuntimeException('Tarefa não encontrada.');
+    }
+    execute('UPDATE msoft.Dev_Card SET Tarefas = ? WHERE Card_Id = ?',
+        [json_encode($t, JSON_UNESCAPED_UNICODE), $id]);
+    devk_log($id, 'tarefa', ($mudou['feito'] ? 'Concluída: ' : 'Reaberta: ')
+        . mb_substr((string) $mudou['texto'], 0, 80));
+}
+
+function devk_tarefa_del(int $id, int $tarefaId): void
+{
+    $ant = devk_get($id);
+    if (!$ant) {
+        throw new RuntimeException('Card não encontrado.');
+    }
+    $t = devk_tarefas((string) ($ant['Tarefas'] ?? ''));
+    $novo = array_values(array_filter($t,
+        static fn (array $x): bool => (int) ($x['id'] ?? 0) !== $tarefaId));
+    if (count($novo) === count($t)) {
+        throw new RuntimeException('Tarefa não encontrada.');
+    }
+    execute('UPDATE msoft.Dev_Card SET Tarefas = ? WHERE Card_Id = ?',
+        [json_encode($novo, JSON_UNESCAPED_UNICODE), $id]);
+    devk_log($id, 'tarefa', 'Tarefa removida');
+}
+
+/** Arquiva/desarquiva o card (sai do board, fica na lista de arquivados). */
+function devk_arquivar(int $id, bool $arq): void
+{
+    $ant = devk_get($id);
+    if (!$ant) {
+        throw new RuntimeException('Card não encontrado.');
+    }
+    if ($arq) {
+        execute('UPDATE msoft.Dev_Card SET Arquivado = 1, ArquivadoEm = GETDATE() WHERE Card_Id = ?', [$id]);
+        devk_log($id, 'campo', 'Card arquivado');
+    } else {
+        execute('UPDATE msoft.Dev_Card SET Arquivado = 0, ArquivadoEm = NULL WHERE Card_Id = ?', [$id]);
+        devk_log($id, 'campo', 'Card desarquivado');
+    }
+}
+
 /** Atualiza campos editaveis e registra o que mudou. */
 function devk_atualizar(int $id, array $d): void
 {
@@ -121,6 +248,8 @@ function devk_atualizar(int $id, array $d): void
         'Tipo'        => ['tipo',        'devk_tipo'],
         'Ganho'       => ['ganho',       fn($v) => (string) $v],
         'Responsavel' => ['responsavel', fn($v) => (string) $v],
+        'Prioridade'  => ['prioridade',  'devk_prioridade'],
+        'Etiquetas'   => ['etiquetas',   fn($v) => mb_substr(trim((string) $v), 0, 200) ?: null],
     ];
     $sets = [];
     $vals = [];

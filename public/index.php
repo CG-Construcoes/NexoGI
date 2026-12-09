@@ -42,6 +42,10 @@ $ROTAS_TELA = [
     'dev-anexo' => 'dev-kanban',
     'dev-anexo-del' => 'dev-kanban',
     'dev-evento-add' => 'dev-kanban',
+    'dev-tarefa-add' => 'dev-kanban',
+    'dev-tarefa-toggle' => 'dev-kanban',
+    'dev-tarefa-del' => 'dev-kanban',
+    'dev-card-arquivar' => 'dev-kanban',
     'dev-evolucao' => 'dev-evolucao',
     'dev-semana-nota' => 'dev-evolucao',
     'dev-apresentacao' => 'dev-apresentacao',
@@ -2909,14 +2913,18 @@ switch ($rota) {
     /* ---- Kanban de desenvolvimento (msoft.Dev_*, permissao por grupo) ---- */
 
     case 'dev-kanban':
-        exigir_beta();
+        exigir_login();
+        $lst = devk_listar();
         render('dev_kanban', [
             'titulo' => 'Desenvolvimento — Gestor de Tarefas',
             'active' => 'dev-kanban',
             'dadosJs' => [
-                'colunas' => DEVK_COLUNAS,
-                'tipos'   => DEVK_TIPOS,
-                'cards'   => devk_listar(),
+                'colunas'    => DEVK_COLUNAS,
+                'tipos'      => DEVK_TIPOS,
+                'prioridades' => DEVK_PRIORIDADES,
+                'podeEditar' => usuario_pode('dev-kanban', 'alterar'),
+                'cards'      => $lst['cols'],
+                'arquivados' => $lst['arq'],
                 'urls'    => [
                     'get'      => url('dev-card-get'),
                     'criar'    => url('dev-card-criar'),
@@ -2926,14 +2934,18 @@ switch ($rota) {
                     'anexo'    => url('dev-anexo'),
                     'anexoAdd' => url('dev-anexo-add'),
                     'anexoDel' => url('dev-anexo-del'),
-                    'evento'   => url('dev-evento-add'),
+                    'evento'    => url('dev-evento-add'),
+                    'tarefaAdd'    => url('dev-tarefa-add'),
+                    'tarefaToggle' => url('dev-tarefa-toggle'),
+                    'tarefaDel'    => url('dev-tarefa-del'),
+                    'arquivar'     => url('dev-card-arquivar'),
                 ],
             ],
         ]);
         break;
 
     case 'dev-card-get':
-        exigir_beta();
+        exigir_login();
         header('Content-Type: application/json; charset=UTF-8');
         $c = devk_get((int) ($_GET['id'] ?? 0));
         echo json_encode($c ? ['ok' => true, 'card' => $c]
@@ -2941,7 +2953,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-criar':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             $id = devk_criar($_POST);
@@ -2952,7 +2964,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-salvar':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_atualizar((int) ($_POST['id'] ?? 0), $_POST);
@@ -2963,7 +2975,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-mover':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_mover((int) ($_POST['id'] ?? 0), (string) ($_POST['coluna'] ?? ''));
@@ -2974,21 +2986,21 @@ switch ($rota) {
         exit;
 
     case 'dev-card-ordenar':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_ordenar((array) ($_POST['ids'] ?? []));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-card-excluir':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_excluir((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-anexo-add':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         $ok = false;
         $id = (int) ($_POST['id'] ?? 0);
@@ -3003,7 +3015,7 @@ switch ($rota) {
         exit;
 
     case 'dev-anexo':
-        exigir_beta();
+        exigir_login();
         $a = devk_anexo_get((int) ($_GET['id'] ?? 0));
         if (!$a) {
             http_response_code(404);
@@ -3017,14 +3029,14 @@ switch ($rota) {
         exit;
 
     case 'dev-anexo-del':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_anexo_del((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-evento-add':
-        exigir_beta();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_evento_add((int) ($_POST['id'] ?? 0),
@@ -3035,8 +3047,56 @@ switch ($rota) {
         }
         exit;
 
+    case 'dev-tarefa-add':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_add((int) ($_POST['id'] ?? 0),
+                (string) ($_POST['texto'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-tarefa-toggle':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_toggle((int) ($_POST['id'] ?? 0),
+                (int) ($_POST['tarefa'] ?? 0));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-tarefa-del':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_del((int) ($_POST['id'] ?? 0),
+                (int) ($_POST['tarefa'] ?? 0));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-card-arquivar':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_arquivar((int) ($_POST['id'] ?? 0),
+                ($_POST['arq'] ?? '1') === '1');
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
     case 'dev-evolucao':
-        exigir_beta();
+        exigir_login();
         render('dev_evolucao', [
             'titulo'   => 'Desenvolvimento — Evolução semanal',
             'active'   => 'dev-evolucao',
@@ -3047,7 +3107,7 @@ switch ($rota) {
         break;
 
     case 'dev-semana-nota':
-        exigir_beta();
+        exigir_tela('dev-evolucao', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_semana_salvar((string) ($_POST['segunda'] ?? ''),
@@ -3059,7 +3119,7 @@ switch ($rota) {
         exit;
 
     case 'dev-apresentacao':
-        exigir_beta();
+        exigir_login();
         render('dev_apresentacao', [
             'titulo' => 'Desenvolvimento — Apresentação',
             'active' => 'dev-apresentacao',
@@ -3069,7 +3129,7 @@ switch ($rota) {
         break;
 
     case 'dev-pptx':
-        exigir_beta();
+        exigir_login();
         $de  = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['de'] ?? ''))
             ? $_GET['de'] : date('Y-m-d', strtotime('-30 days'));
         $ate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['ate'] ?? ''))
