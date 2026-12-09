@@ -24,6 +24,11 @@ declare(strict_types=1);
 /** spGeraSequencia: incrementa Sequenciais e devolve o novo numero. */
 function rarg_seq(PDO $pdo, string $tabela): int
 {
+    if (rarg_proc_ok($pdo, 'spGeraSequencia')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequencia "
+            . $pdo->quote($tabela) . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT Seq_Numero FROM Sequenciais WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ?");
     $q->execute([$tabela]);
@@ -41,6 +46,12 @@ function rarg_seq(PDO $pdo, string $tabela): int
 /** spGeraSequenciaRange: contador por range (ex.: AR por centro). */
 function rarg_seq_range(PDO $pdo, string $tabela, string $range): int
 {
+    if (rarg_proc_ok($pdo, 'spGeraSequenciaRange')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequenciaRange "
+            . $pdo->quote($tabela) . ", " . $pdo->quote($range)
+            . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT Seq_Numero FROM SequenciaisRange WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ? AND RTRIM(Seq_Range) = ?");
     $q->execute([$tabela, $range]);
@@ -74,6 +85,20 @@ function rarg_seq_range_ex(PDO $pdo, string $tabela, string $range): int
         return (int) $n;
     }
     return rarg_seq_range($pdo, $tabela, $range);
+}
+
+/** A base tem GRANT EXECUTE na proc? (cache por conexao). Quando tem,
+ *  chamamos a proc REAL do ERP; sem grant cai no port PHP equivalente. */
+function rarg_proc_ok(PDO $pdo, string $proc): bool
+{
+    static $ok = [];
+    $k = spl_object_id($pdo) . '|' . $proc;
+    if (!array_key_exists($k, $ok)) {
+        $ok[$k] = (int) $pdo->query(
+            "SELECT HAS_PERMS_BY_NAME('dbo.$proc','OBJECT','EXECUTE')")
+            ->fetchColumn() === 1;
+    }
+    return $ok[$k];
 }
 
 /** INSERT generico a partir de mapa coluna=>valor. */
@@ -127,6 +152,10 @@ function rarg_credor_iss(PDO $pdo, ?string $munCod): string
 /** Port de spGeraNaturezaDocumentodeEntrada. */
 function rarg_natureza(PDO $pdo, int $ent, string $extra = ''): void
 {
+    if ($extra === '' && rarg_proc_ok($pdo, 'spGeraNaturezaDocumentodeEntrada')) {
+        $pdo->exec("EXEC dbo.spGeraNaturezaDocumentodeEntrada $ent");
+        return;
+    }
     $pdo->prepare("UPDATE Documento_de_Entrada SET Ent_Natureza =
         RTRIM(?) + RTRIM(EntDocTipo_Cod) + ' ' + RTRIM(Ent_DocNumero)
         + ' ' + RTRIM(Ent_DocSerie) + ' (' + RTRIM(Cre_Cod) + ')'
@@ -147,6 +176,14 @@ function rarg_cla_titulos(PDO $pdo, int $ent): void
         WHERE t.Ent_Numero = ?")->execute([$ent]);
     $pdo->prepare("DELETE FROM Documento_de_Entrada_Item_Cla_FatDir
         WHERE Ent_Numero = ?")->execute([$ent]);
+    if (rarg_proc_ok($pdo, 'spGeraClaTitulos_a_Pagar')
+            && rarg_proc_ok($pdo, 'spGeraDocumento_de_Entrada_Item_Cla_FatDir')
+            && rarg_proc_ok($pdo, 'spGeraTitulos_a_Pagar_Cla_FatDir')) {
+        $pdo->exec("EXEC dbo.spGeraClaTitulos_a_Pagar $ent, NULL");
+        $pdo->exec("EXEC dbo.spGeraTitulos_a_Pagar_Cla_FatDir $ent");
+        $pdo->exec("EXEC dbo.spGeraDocumento_de_Entrada_Item_Cla_FatDir $ent");
+        return;
+    }
     $pdo->prepare("INSERT INTO Titulos_a_Pagar_Classificacao
         (TitaPag_Numero, Assunto_Origem, Assunto_Cod, GO_Cod, SubGO_Cod,
          TitaPagCla_Valor, Empresa_Cod, Filial_Cod, Centro_Cod, TitaPagCla_DC)
@@ -516,6 +553,10 @@ function rarg_titulo_map(array $p, array $c): array
 function rarg_baixa_previsao(PDO $pdo, int $ped, string $op,
         int $ent, int $item): void
 {
+    if (rarg_proc_ok($pdo, 'spProcBaixaPrevisaoPedido')) {
+        $pdo->exec("EXEC dbo.spProcBaixaPrevisaoPedido $ped,'$op',$ent,$item");
+        return;
+    }
     $qPrev = $pdo->prepare('SELECT Ent_Numero_PREV FROM Previsao_de_Pedidos
         WHERE Pedido_Numero = ?');
     $qPrev->execute([$ped]);
