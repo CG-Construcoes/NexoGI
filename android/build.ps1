@@ -40,12 +40,12 @@ if ($LASTEXITCODE) { throw "javac falhou" }
 if ($LASTEXITCODE) { throw "d8 falhou" }
 
 # 5) junta dex no apk
-Copy-Item "$OUT\base.apk" "$OUT\msoft-nf-unsigned.apk"
-& "$JDK\bin\jar.exe" uf "$OUT\msoft-nf-unsigned.apk" -C "$OUT\dex" classes.dex
+Copy-Item "$OUT\base.apk" "$OUT\nouvellesobra-unsigned.apk"
+& "$JDK\bin\jar.exe" uf "$OUT\nouvellesobra-unsigned.apk" -C "$OUT\dex" classes.dex
 if ($LASTEXITCODE) { throw "jar dex falhou" }
 
 # 6) zipalign
-& "$BT\zipalign.exe" -f 4 "$OUT\msoft-nf-unsigned.apk" "$OUT\msoft-nf-aligned.apk"
+& "$BT\zipalign.exe" -f 4 "$OUT\nouvellesobra-unsigned.apk" "$OUT\nouvellesobra-aligned.apk"
 if ($LASTEXITCODE) { throw "zipalign falhou" }
 
 # 7) keystore de assinatura (canonica: Drive; NUNCA regerar automatico -
@@ -58,11 +58,11 @@ if (!(Test-Path $KS)) {
 
 # 8) assina
 & "$BT\apksigner.bat" sign --ks $KS --ks-pass pass:msoft123 `
-    --key-pass pass:msoft123 --out "C:\Temp\apk\msoft-nf.apk" `
-    "$OUT\msoft-nf-aligned.apk"
+    --key-pass pass:msoft123 --out "C:\Temp\apk\nouvellesobra.apk" `
+    "$OUT\nouvellesobra-aligned.apk"
 if ($LASTEXITCODE) { throw "apksigner falhou" }
 
-& "$BT\apksigner.bat" verify --print-certs "C:\Temp\apk\msoft-nf.apk" | Select-Object -First 3
+& "$BT\apksigner.bat" verify --print-certs "C:\Temp\apk\nouvellesobra.apk" | Select-Object -First 3
 Write-Output ""
-Write-Output "APK: C:\Temp\apk\msoft-nf.apk"
-Get-Item "C:\Temp\apk\msoft-nf.apk" | Select-Object Name, Length
+Write-Output "APK: C:\Temp\apk\nouvellesobra.apk"
+Get-Item "C:\Temp\apk\nouvellesobra.apk" | Select-Object Name, Length

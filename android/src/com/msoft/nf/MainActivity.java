@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         File dir = getExternalFilesDir("apk");
         if (dir == null) { return; }
         dir.mkdirs();
-        final File apk = new File(dir, "msoft-nf.apk");
+        final File apk = new File(dir, "nouvellesobra.apk");
         InputStream in = conn(url).getInputStream();
         FileOutputStream out = new FileOutputStream(apk);
         byte[] buf = new byte[65536]; int n;
