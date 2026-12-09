@@ -48,11 +48,11 @@ if ($LASTEXITCODE) { throw "jar dex falhou" }
 & "$BT\zipalign.exe" -f 4 "$OUT\msoft-nf-unsigned.apk" "$OUT\msoft-nf-aligned.apk"
 if ($LASTEXITCODE) { throw "zipalign falhou" }
 
-# 7) keystore de assinatura (canonica: Drive; NUNCA regerar automatico —
+# 7) keystore de assinatura (canonica: Drive; NUNCA regerar automatico -
 #    chave nova = update recusado nos aparelhos ja instalados)
 $KS = 'H:\Meu Drive\Msoft-PHP\android\msoft.keystore'
 if (!(Test-Path $KS)) {
-    throw "Keystore NAO encontrado em $KS — recupere o backup do Drive " +
+    throw "Keystore NAO encontrado em $KS - recupere o backup do Drive " +
           "(gerar uma chave nova invalida o auto-update dos aparelhos)."
 }
 
