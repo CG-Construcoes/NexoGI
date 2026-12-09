@@ -1564,6 +1564,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
         }
         var fd = new FormData();
         fd.append('id', tempRegId);
+        fd.append('csrf', <?= json_encode(csrf_token()) ?>);
         fetch(<?= json_encode(url('ar-incluir-gravar')) ?>, {method: 'POST', body: fd})
             .then(function (r) { return r.json(); })
             .then(function (j) {

@@ -705,6 +705,20 @@ function rarg_incluir(int $tempId): array
     $imp = af_imp_get($tempId);
     if (!$imp) { return ['ok' => false, 'erro' => 'Importe o XML antes de incluir.']; }
 
+    // recheca o fechamento no servidor (mesma regra do botao Confirmar):
+    // soma itens (prod+ipi-desc) + despesas acessorias = valor da NF, tol 0,09
+    $soma = (float) ($imp['Valor_Outras'] ?? 0);
+    foreach (($imp['itens'] ?? []) as $ii) {
+        $soma += (float) $ii['Vlr_Prod'] + (float) ($ii['Vlr_IPI'] ?? 0)
+               - (float) ($ii['Vlr_Desc'] ?? 0);
+    }
+    if (abs($soma - (float) $imp['Valor_NF']) > 0.09) {
+        return ['ok' => false, 'erro' => 'AR não fecha: soma dos itens ('
+            . number_format($soma, 2, ',', '.')
+            . ') não confere com o Valor Doc ('
+            . number_format((float) $imp['Valor_NF'], 2, ',', '.') . ').'];
+    }
+
     $banco = rar_banco($reg['Base']);
     $pdo = conexao($banco);
     $avisos = [];

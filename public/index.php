@@ -2216,6 +2216,10 @@ switch ($rota) {
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
+            if (!csrf_valido()) {
+                throw new InvalidArgumentException(
+                    'Sessão expirada — recarregue a tela e tente novamente.');
+            }
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
                 throw new InvalidArgumentException('Registro inválido.');
