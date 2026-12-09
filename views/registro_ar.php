@@ -74,8 +74,8 @@ $desc = $cab ? ($campo === 'centro' ? $cab['Centro_Nome'] : $cab['Cre_RazSoc'] .
 <label>CIB<input readonly value="<?= e($cab['Obra_CIB'] ?? '') ?>"></label>
 <div class="rar-acoes">
 <a class="rar-btn-inc" href="<?= e(url('registro-ar-incluir')) ?>">Incluir</a>
-<button type="button" class="rar-btn rar-btn-alt"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Alterar o AR carregado' : 'Carregue um AR para alterar' ?>">Alterar</button>
-<button type="button" class="rar-btn rar-btn-exc"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Excluir o AR carregado' : 'Carregue um AR para excluir' ?>">Excluir</button>
+<button type="button" class="rar-btn rar-btn-alt" disabled title="Indisponível nesta etapa — em desenvolvimento">Alterar</button>
+<button type="button" class="rar-btn rar-btn-exc" disabled title="Indisponível nesta etapa — em desenvolvimento">Excluir</button>
 </div>
 </div>
 </div>
