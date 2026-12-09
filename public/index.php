@@ -2909,9 +2909,9 @@ switch ($rota) {
     /* ---- Kanban de desenvolvimento (msoft.Dev_*, permissao por grupo) ---- */
 
     case 'dev-kanban':
-        exigir_login();
+        exigir_beta();
         render('dev_kanban', [
-            'titulo' => 'Desenvolvimento — Kanban',
+            'titulo' => 'Desenvolvimento — Gestor de Tarefas',
             'active' => 'dev-kanban',
             'dadosJs' => [
                 'colunas' => DEVK_COLUNAS,
@@ -2933,7 +2933,7 @@ switch ($rota) {
         break;
 
     case 'dev-card-get':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         $c = devk_get((int) ($_GET['id'] ?? 0));
         echo json_encode($c ? ['ok' => true, 'card' => $c]
@@ -2941,7 +2941,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-criar':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         try {
             $id = devk_criar($_POST);
@@ -2952,7 +2952,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-salvar':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_atualizar((int) ($_POST['id'] ?? 0), $_POST);
@@ -2963,7 +2963,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-mover':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_mover((int) ($_POST['id'] ?? 0), (string) ($_POST['coluna'] ?? ''));
@@ -2974,21 +2974,21 @@ switch ($rota) {
         exit;
 
     case 'dev-card-ordenar':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         devk_ordenar((array) ($_POST['ids'] ?? []));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-card-excluir':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         devk_excluir((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-anexo-add':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         $ok = false;
         $id = (int) ($_POST['id'] ?? 0);
@@ -3003,7 +3003,7 @@ switch ($rota) {
         exit;
 
     case 'dev-anexo':
-        exigir_login();
+        exigir_beta();
         $a = devk_anexo_get((int) ($_GET['id'] ?? 0));
         if (!$a) {
             http_response_code(404);
@@ -3017,14 +3017,14 @@ switch ($rota) {
         exit;
 
     case 'dev-anexo-del':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         devk_anexo_del((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-evento-add':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_evento_add((int) ($_POST['id'] ?? 0),
@@ -3036,7 +3036,7 @@ switch ($rota) {
         exit;
 
     case 'dev-evolucao':
-        exigir_login();
+        exigir_beta();
         render('dev_evolucao', [
             'titulo'   => 'Desenvolvimento — Evolução semanal',
             'active'   => 'dev-evolucao',
@@ -3047,7 +3047,7 @@ switch ($rota) {
         break;
 
     case 'dev-semana-nota':
-        exigir_login();
+        exigir_beta();
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_semana_salvar((string) ($_POST['segunda'] ?? ''),
@@ -3059,7 +3059,7 @@ switch ($rota) {
         exit;
 
     case 'dev-apresentacao':
-        exigir_login();
+        exigir_beta();
         render('dev_apresentacao', [
             'titulo' => 'Desenvolvimento — Apresentação',
             'active' => 'dev-apresentacao',
@@ -3069,7 +3069,7 @@ switch ($rota) {
         break;
 
     case 'dev-pptx':
-        exigir_login();
+        exigir_beta();
         $de  = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['de'] ?? ''))
             ? $_GET['de'] : date('Y-m-d', strtotime('-30 days'));
         $ate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['ate'] ?? ''))
