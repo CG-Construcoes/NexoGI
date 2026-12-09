@@ -77,18 +77,22 @@ a {
 .login-logos {
     display: flex;
     justify-content: center;
-    align-items: center;
+    align-items: flex-end;
     gap: 16px;
     margin-bottom: 10px;
     flex-wrap: wrap;
 }
 
 .login-logos img {
-    height: 60px;
+    height: 48px;
     max-width: 100%;
     width: auto;
     border-radius: 8px;
     object-fit: contain;
+}
+
+.login-logos img.logo-no {
+    height: 100px;
 }
 
 .login-footer {
@@ -2300,7 +2304,11 @@ body.sidebar-fixa .pedidos-rodape {
     }
 
     .login-logos img {
-        height: 48px;
+        height: 40px;
+    }
+
+    .login-logos img.logo-no {
+        height: 74px;
     }
 
     .login-footer {

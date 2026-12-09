@@ -2,6 +2,7 @@
     <div class="login-card">
         <div class="login-logos">
             <img src="<?= url('static/img/logo-cg.png') ?>" alt="CG Construcoes">
+            <img class="logo-no" src="<?= url('static/img/logo-no.webp') ?>" alt="NouvellesObra">
             <img src="<?= url('static/img/logo-conceito-viver.png') ?>" alt="Conceito Viver">
         </div>
         <p class="login-sub">Acesso ao sistema</p>
