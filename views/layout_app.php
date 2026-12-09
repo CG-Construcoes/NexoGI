@@ -42,7 +42,7 @@ try {
     <aside class="sidebar" id="sidebar" aria-label="Menu principal">
         <div class="sidebar-header">
             <a href="<?= url('menu') ?>" class="sidebar-logo">
-                <span class="sidebar-logo-mark">N</span>
+                <img class="sidebar-logo-mark" src="<?= url('static/img/logo-no.webp') ?>" alt="NouvellesObra">
                 <span class="sidebar-logo-text">Nouvellesobra</span>
             </a>
             <div class="sidebar-header-actions">
