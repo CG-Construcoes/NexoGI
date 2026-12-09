@@ -1524,7 +1524,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
             });
             var doc = parseFloat((document.getElementById('rari-valordoc')
                     .value || '').replace(/\./g, '').replace(',', '.')) || 0;
-            if (Math.abs(soma - doc) > 0.01) {
+            if (Math.abs(soma - doc) > 0.09) {
                 m.push('Soma dos itens (' +
                     soma.toLocaleString('pt-BR',
                         {minimumFractionDigits: 2}) + ') não confere com o ' +
