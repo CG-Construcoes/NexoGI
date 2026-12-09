@@ -137,6 +137,16 @@ function rarg_natureza(PDO $pdo, int $ent, string $extra = ''): void
  *  dos itens do documento para os titulos (rateado pelo valor). */
 function rarg_cla_titulos(PDO $pdo, int $ent): void
 {
+    // regeracao: limpa a classificacao anterior (idem. quando a 'E' da
+    // baixa de previsao roda no doc da previsao ja classificado)
+    $pdo->prepare("DELETE c FROM Titulos_a_Pagar_Classificacao c
+        JOIN Titulos_a_Pagar t ON t.TitaPag_Numero = c.TitaPag_Numero
+        WHERE t.Ent_Numero = ?")->execute([$ent]);
+    $pdo->prepare("DELETE c FROM Titulos_a_Pagar_Cla_FatDir c
+        JOIN Titulos_a_Pagar t ON t.TitaPag_Numero = c.TitaPag_Numero
+        WHERE t.Ent_Numero = ?")->execute([$ent]);
+    $pdo->prepare("DELETE FROM Documento_de_Entrada_Item_Cla_FatDir
+        WHERE Ent_Numero = ?")->execute([$ent]);
     $pdo->prepare("INSERT INTO Titulos_a_Pagar_Classificacao
         (TitaPag_Numero, Assunto_Origem, Assunto_Cod, GO_Cod, SubGO_Cod,
          TitaPagCla_Valor, Empresa_Cod, Filial_Cod, Centro_Cod, TitaPagCla_DC)
@@ -283,7 +293,7 @@ function rarg_doc_map(array $c): array
         'Ent_ValorAcrescimos' => 0, 'Ent_ValorRetencao' => $c['retencao'] ?? 0,
         'Ent_ValorDescontos' => $c['descontos'] ?? 0,
         'Empresa_Cod' => $c['emp'], 'Ent_TipoTransporte' => 'N',
-        'Ent_Numero_ConhecimentoFrete' => null,
+        'Ent_Numero_ConhecimentoFrete' => -1,
         'Filial_Cod' => $c['fil'], 'Centro_Cod' => $c['cen'],
         'Ent_Numero_CTR' => null, 'Ent_ValorLetraPatrimonial' => 0,
         'Ent_ISS_Recolhimento' => ($c['iss_valor'] ?? 0) > 0 ? 'R' : 'A',
@@ -496,6 +506,116 @@ function rarg_titulo_map(array $p, array $c): array
  *  (S=servico/NFS-e, M=material/NF-e). O item de grupo (tiporecord='G')
  *  leva o texto de obs (' OBSERVAÇÃO' no trace) e pontuacao NULL;
  *  cada criterio recebe nota 10 (default = todos marcados). */
+/** Port de spProcBaixaPrevisaoPedido: baixa da previsao do pedido.
+ *  A previsao do pedido (Previsao_de_Pedidos -> Ent_Numero_PREV) gera
+ *  titulos "a vista" que a NF real vai quitando: para cada item, o
+ *  total (comIPI+Rp) consome os titulos abertos da previsao por ordem
+ *  de vencimento ('L' = liquidado, desconto parcial = valor restante).
+ *  'E' desfaz a baixa do item (exclusao/re-processamento); 'I' aplica.
+ *  Pedidos sem previsao: cursor vazio -> no-op, como no ERP. */
+function rarg_baixa_previsao(PDO $pdo, int $ped, string $op,
+        int $ent, int $item): void
+{
+    $qPrev = $pdo->prepare('SELECT Ent_Numero_PREV FROM Previsao_de_Pedidos
+        WHERE Pedido_Numero = ?');
+    $qPrev->execute([$ped]);
+    $entPrev = $qPrev->fetchColumn();
+
+    if ($op === 'E') {
+        $pdo->prepare('UPDATE Previsao_de_Pedidos
+            SET PrevPed_NumerodeBaixas = PrevPed_NumerodeBaixas - 1
+            WHERE Pedido_Numero = ?')->execute([$ped]);
+        $bx = $pdo->prepare('SELECT TitaPag_Numero_PREV, TitaPag_Descontos
+            FROM PREVISAO_DE_PEDIDOS_BAIXAS
+            WHERE ENT_NUMERO = ? AND ENTITEM_NUMERO = ?
+              AND PEDIDO_NUMERO = ? AND Ent_Numero_Prev = ?');
+        $bx->execute([$ent, $item, $ped, $entPrev]);
+        $uDesc = $pdo->prepare('UPDATE TITULOS_A_PAGAR
+            SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS - ISNULL(?, 0)
+            WHERE TITAPAG_NUMERO = ?');
+        $uSit = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+            SET TITAPAG_situacao = CASE
+                WHEN titapag_valor - TITAPAG_DESCONTOS <= 0 THEN 'L'
+                ELSE 'A' END
+            WHERE TITAPAG_NUMERO = ?");
+        foreach ($bx->fetchAll(PDO::FETCH_ASSOC) as $b) {
+            $uDesc->execute([$b['TitaPag_Descontos'], $b['TitaPag_Numero_PREV']]);
+            $uSit->execute([$b['TitaPag_Numero_PREV']]);
+        }
+        $pdo->prepare('DELETE FROM PREVISAO_DE_PEDIDOS_BAIXAS
+            WHERE ENT_NUMERO = ? AND ENTITEM_NUMERO = ?
+              AND PEDIDO_NUMERO = ?')->execute([$ent, $item, $ped]);
+        if ($entPrev) {
+            rarg_cla_titulos($pdo, (int) $entPrev);
+            rarg_natureza($pdo, (int) $entPrev);
+        }
+        return;
+    }
+
+    // op 'I'
+    $pdo->prepare('UPDATE Previsao_de_Pedidos
+        SET PrevPed_NumerodeBaixas = PrevPed_NumerodeBaixas + 1
+        WHERE Pedido_Numero = ?')->execute([$ped]);
+
+    $qTot = $pdo->prepare('SELECT SUM(ISNULL(EntItem_TotalItemcomIPI, 0)
+            + ISNULL(EntItem_TotalItemRp, 0))
+        FROM DOCUMENTO_DE_ENTRADA_ITEM
+        WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+    $qTot->execute([$ent, $item]);
+    $saldo = (float) ($qTot->fetchColumn() ?: 0);
+
+    $qZera = $pdo->prepare("SELECT 1 FROM documento_de_entrada_item
+        WHERE Pedido_Numero = ? AND EntItem_ZeraPrevisao = 'S'");
+    $qZera->execute([$ped]);
+    $modoZera = (bool) $qZera->fetchColumn();
+
+    $qTit = $pdo->prepare("SELECT TitaPag_Numero, TitaPag_Valor,
+            TitaPag_Descontos FROM TITULOS_A_PAGAR
+        WHERE ENT_NUMERO = ? AND TITAPAG_SITUACAO = 'A'
+        ORDER BY TITAPAG_DATAVENCIMENTO");
+    $qTit->execute([$entPrev]);
+    $tits = $qTit->fetchAll(PDO::FETCH_ASSOC);
+
+    $ins = $pdo->prepare('INSERT INTO PREVISAO_DE_PEDIDOS_BAIXAS
+        (Pedido_Numero, Ent_Numero_PREV, TitaPag_Numero_PREV,
+         Ent_Numero, EntItem_Numero, TitaPag_Descontos)
+        VALUES (?, ?, ?, ?, ?, ?)');
+    $liq = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_SITUACAO = 'L' WHERE TITAPAG_NUMERO = ?");
+    $desc = $pdo->prepare('UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS + ISNULL(?, 0)
+        WHERE TITAPAG_NUMERO = ?');
+    $descLiq = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS + ISNULL(?, 0),
+            TitaPag_Situacao = 'L' WHERE TITAPAG_NUMERO = ?");
+
+    if ($modoZera) {
+        // item marcado p/ zerar: liquida TODOS os titulos abertos da prev
+        foreach ($tits as $t) {
+            $d = (float) $t['TitaPag_Valor'] - (float) $t['TitaPag_Descontos'];
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $d]);
+            $liq->execute([$t['TitaPag_Numero']]);
+        }
+        return;
+    }
+    foreach ($tits as $t) {
+        if ($saldo <= 0) { break; }
+        $livre = (float) $t['TitaPag_Valor'] - (float) $t['TitaPag_Descontos'];
+        if ($saldo < $livre) {
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $saldo]);
+            $desc->execute([$saldo, $t['TitaPag_Numero']]);
+            $saldo = 0;
+        } else {
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $livre]);
+            $descLiq->execute([$livre, $t['TitaPag_Numero']]);
+            $saldo -= $livre;
+        }
+    }
+}
+
 function rarg_avaliacao(PDO $pdo, int $ent, string $flag = 'M',
                         string $obs = ''): void
 {
@@ -651,6 +771,7 @@ function rarg_incluir(int $tempId): array
         }
         // EntItem_Numero comeca em 2 nos dois traces (PedItem 1 -> 2)
         $entItemNum = 1;
+        $entItemNums = [];
         foreach ($pedItens as $pi) {
             $pItem = (int) $pi['PedItem_Item'];
             $nf = $impItens[$pItem] ?? null;
@@ -683,6 +804,7 @@ function rarg_incluir(int $tempId): array
                 'total_ped' => round((float) $pi['PedItem_Quantidade']
                     * (float) $pi['PedItem_PrecoInsumo'], 2),
             ];
+            $entItemNums[] = $entItemNum;
             rarg_insert($pdo, 'Documento_de_Entrada_Item', rarg_item_map($it, $c));
             rarg_insert($pdo, 'Documento_de_Entrada_Item_Apl', [
                 'Ent_Numero' => $ent, 'EntItem_Numero' => $entItemNum,
@@ -720,11 +842,18 @@ function rarg_incluir(int $tempId): array
 
         rarg_avaliacao($pdo, $ent, $tipo === 'NFS-e' ? 'S' : 'M');
         rarg_cla_titulos($pdo, $ent);
-        // baixa da previsao do pedido: no trace NFe o ERP chama
-        // spProcBaixaPrevisaoPedido Pedido_Numero,'E'|'I',Ent_Numero,
-        // EntItem_Numero (uma chamada E + uma I por item). Proc ausente
-        // na treino -- porte pendente (precisa do corpo da proc).
-        $avisos[] = 'Baixa de previsão do pedido pendente de porte (spProcBaixaPrevisaoPedido).';
+        // baixa da previsao do pedido (port de spProcBaixaPrevisaoPedido):
+        // E + I por item do doc, na ordem do trace
+        foreach ($entItemNums as $ei) {
+            rarg_baixa_previsao($pdo, $pedNum, 'E', $ent, $ei);
+            rarg_baixa_previsao($pdo, $pedNum, 'I', $ent, $ei);
+        }
+        // doc sem CTE: Ent_Numero_ConhecimentoFrete -1 -> proprio numero
+        $pdo->prepare('UPDATE DOCUMENTO_DE_ENTRADA
+            SET Ent_Numero_ConhecimentoFrete = ?
+            WHERE Ent_Numero_ConhecimentoFrete = -1 AND AR_Numero = ?
+              AND Ent_Numero_ConhecimentoFrete <> ?')
+            ->execute([$ent, $arNum, $ent]);
 
         $pdo->commit();
     } catch (Throwable $e) {
