@@ -3150,6 +3150,23 @@ switch ($rota) {
             'pendentes' => is_admin() ? pendentes_count() : 0]);
         break;
 
+    case 'minha-senha':
+        // Usuario troca a propria senha (menu do usuario no topo)
+        exigir_login();
+        if ($metodo === 'POST') {
+            definir_aviso(!csrf_valido()
+                ? ['tipo' => 'erro', 'html' => 'Sessao expirada. Tente novamente.']
+                : trocar_propria_senha(
+                    (string) ($_SESSION['usuario'] ?? ''),
+                    (string) ($_POST['senha_atual'] ?? ''),
+                    (string) ($_POST['senha_nova'] ?? ''),
+                    (string) ($_POST['senha_confirma'] ?? '')));
+            redirecionar('minha-senha');
+        }
+        render('minha_senha', ['titulo' => 'Alterar senha', 'active' => '',
+            'aviso' => consumir_aviso()]);
+        break;
+
     default:
         if ($metodo === 'POST' && preg_match('#^usuarios/(\d+)/(liberar|bloquear|gerar-senha|definir-senha|grupos|permissoes)$#', $rota, $m)) {
             exigir_admin();

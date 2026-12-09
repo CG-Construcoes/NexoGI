@@ -140,7 +140,13 @@ try {
                          overflow:auto;z-index:2000;font-size:.85rem"></div>
                 </span>
                 <a href="<?= url('menu') ?>" class="btn btn-sm btn-secundario topbar-btn-home" title="Pagina inicial"><?= icone_svg('inicio', 15) ?> <span class="topbar-texto-btn">Inicio</span></a>
-                <span class="topbar-usuario-nome" title="<?= e($_SESSION['usuario'] ?? '') ?>"><?= e($_SESSION['nome'] ?? '') ?></span>
+                <span class="usmenu" id="usmenuWrap">
+                    <button type="button" class="topbar-usuario-nome usmenu-btn" id="usmenuBtn"
+                            title="<?= e($_SESSION['usuario'] ?? '') ?>"><?= icone_svg('usuario', 14) ?> <?= e($_SESSION['nome'] ?? '') ?> <?= icone_svg('chevron', 11) ?></button>
+                    <div class="usmenu-drop" id="usmenuDrop">
+                        <a href="<?= url('minha-senha') ?>"><?= icone_svg('cadeado', 14) ?> Alterar senha</a>
+                    </div>
+                </span>
                 <a href="<?= url('logout') ?>" class="btn btn-sm topbar-btn-sair"><?= icone_svg('sair', 15) ?> <span>Sair</span></a>
             </div>
         </header>
@@ -328,6 +334,16 @@ foreach (MODULES as $g) {
     document.addEventListener('click', function (ev) {
         if (!inp.contains(ev.target) && !drop.contains(ev.target)) { drop.style.display = 'none'; }
     });
+    var umBtn = document.getElementById('usmenuBtn'),
+        umDrop = document.getElementById('usmenuDrop');
+    if (umBtn && umDrop) {
+        umBtn.addEventListener('click', function () {
+            umDrop.style.display = umDrop.style.display === 'block' ? 'none' : 'block';
+        });
+        document.addEventListener('click', function (ev) {
+            if (!umBtn.contains(ev.target) && !umDrop.contains(ev.target)) { umDrop.style.display = 'none'; }
+        });
+    }
 })();
 </script>
 <script>

@@ -153,3 +153,30 @@ function definir_senha_por_token(array $dados, ?string $nome, string $senha, str
     execute('UPDATE msoft.TokensSenha SET UsadoEm = GETDATE() WHERE UsuarioId = ? AND UsadoEm IS NULL', [$dados['UsuarioId']]);
     return ['status' => $dados['Status']];
 }
+
+/**
+ * Troca de senha pelo proprio usuario logado (menu do usuario > Alterar senha).
+ * Exige a senha atual; a nova precisa ser digitada duas vezes.
+ */
+function trocar_propria_senha(string $email, string $atual, string $nova, string $confirma): array
+{
+    $u = query('SELECT Id, SenhaHashPHP FROM msoft.Usuarios WHERE Email = ?', [$email])[0] ?? null;
+    if (!$u || empty($u['SenhaHashPHP']) || !password_verify($atual, $u['SenhaHashPHP'])) {
+        return ['tipo' => 'erro', 'html' => 'A senha atual esta incorreta.'];
+    }
+    if (mb_strlen($nova) < 4) {
+        return ['tipo' => 'erro', 'html' => 'A nova senha deve ter ao menos 4 caracteres.'];
+    }
+    if ($nova !== $confirma) {
+        return ['tipo' => 'erro', 'html' => 'A nova senha e a confirmacao nao conferem.'];
+    }
+    if (password_verify($nova, $u['SenhaHashPHP'])) {
+        return ['tipo' => 'erro', 'html' => 'A nova senha nao pode ser igual a atual.'];
+    }
+    execute('UPDATE msoft.Usuarios SET SenhaHashPHP = ? WHERE Id = ?',
+        [password_hash($nova, PASSWORD_DEFAULT), $u['Id']]);
+    // links de redefinicao pendentes deixam de valer (padrao do definir_senha_por_token)
+    execute('UPDATE msoft.TokensSenha SET UsadoEm = GETDATE() WHERE UsuarioId = ? AND UsadoEm IS NULL',
+        [$u['Id']]);
+    return ['tipo' => 'ok', 'html' => 'Senha alterada com sucesso!'];
+}
