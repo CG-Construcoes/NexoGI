@@ -1092,6 +1092,16 @@ quando `$sec['id'] === 'despesas'`.
   ia_salvar; rota `ar-alias` (GET mapa, POST salvar). Ao abrir a comparacao
   auto-atribui pedIx por alias; ao renumerar manual grava o de-para.
 
+- Procs do ERP na gravacao (2026-12-09): bases treino tem GRANT EXECUTE
+  total ao login do app (552/562 procs; script
+  `Procedures/grant_exec_todas_procs_treino.sql`). `rarg_proc_ok()`
+  chama a proc REAL quando a base conectada esta em RARG_BASES_PROCS
+  (CGGestao + dbTREINO_CV + dbTREINO_MGA) E tem a grant; senao usa o
+  port PHP. REGRA DO USUARIO: procs liberadas que modificam dados so
+  podem ser acessadas pelo nosso sistema e SOMENTE nessas 3 bases —
+  nunca em dbMGA/dbCONV/dbCONV_INT. spGera*/spProc* sao WITH ENCRYPTION
+  (fonte ilegivel via SQL); fontes recebidas ficam em `Procedures/`.
+
 ### Pendentes AR (retomar daqui)
 - **Registrar N.F. (ex-AR Digital, renomeada 2026-12-05)**: mobile
   `/ar-digital` (menu

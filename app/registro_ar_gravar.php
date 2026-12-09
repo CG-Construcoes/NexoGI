@@ -87,16 +87,23 @@ function rarg_seq_range_ex(PDO $pdo, string $tabela, string $range): int
     return rarg_seq_range($pdo, $tabela, $range);
 }
 
-/** A base tem GRANT EXECUTE na proc? (cache por conexao). Quando tem,
- *  chamamos a proc REAL do ERP; sem grant cai no port PHP equivalente. */
+/** Procs liberadas do ERP so podem rodar pelo nosso sistema e SOMENTE
+ *  nestas bases (regra do usuario, 2026-12-09): gestao + treinos.
+ *  Em qualquer outra base (producao ou futura) recusamos a proc real. */
+const RARG_BASES_PROCS = ['CGGestao', 'dbTREINO_CV', 'dbTREINO_MGA'];
+
+/** A base conectada tem GRANT EXECUTE na proc E e uma base liberada?
+ *  (cache por conexao). Sem isso cai no port PHP equivalente. */
 function rarg_proc_ok(PDO $pdo, string $proc): bool
 {
     static $ok = [];
     $k = spl_object_id($pdo) . '|' . $proc;
     if (!array_key_exists($k, $ok)) {
-        $ok[$k] = (int) $pdo->query(
-            "SELECT HAS_PERMS_BY_NAME('dbo.$proc','OBJECT','EXECUTE')")
-            ->fetchColumn() === 1;
+        $ok[$k] = in_array($pdo->query('SELECT DB_NAME()')->fetchColumn(),
+                RARG_BASES_PROCS, true)
+            && (int) $pdo->query(
+                "SELECT HAS_PERMS_BY_NAME('dbo.$proc','OBJECT','EXECUTE')")
+                ->fetchColumn() === 1;
     }
     return $ok[$k];
 }
