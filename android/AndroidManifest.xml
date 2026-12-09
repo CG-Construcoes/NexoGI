@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.msoft.nf"
-    android:versionCode="4" android:versionName="1.3">
+    android:versionCode="5" android:versionName="1.4">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -12,7 +12,7 @@
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
     <application
-        android:label="Msoft N.F."
+        android:label="NouvellesObra"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
