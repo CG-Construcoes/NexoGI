@@ -71,6 +71,7 @@
     width:22px;height:22px;padding:3px;border:0;background:transparent;cursor:pointer;color:inherit}
 .cmp-dif td {background:#fde8e8}
 /* buraco: item do pedido sem linha correspondente na NF */
+#rari-confirmar:disabled {opacity:.45;cursor:not-allowed;}
 .cmp-gap td {background:repeating-linear-gradient(45deg,#fbfbfc,#fbfbfc 6px,
     #eef1f5 6px,#eef1f5 8px)}
 .cmp-h td {background:#dceeff;font-weight:700;font-size:10px;text-transform:uppercase;
@@ -397,7 +398,7 @@ Use o botão <strong>XML</strong> para importar uma NF-e e preencher os campos.<
 <fieldset><legend>Rodapé</legend>
     <div class="rari-log">Criado por: — | Última alteração: — | Usuário: — | Estação: —</div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
-        <button type="button" class="btn-mini" id="rari-confirmar">Confirmar</button>
+        <button type="button" class="btn-mini" id="rari-confirmar" disabled>Confirmar</button>
         <a href="<?= e(url('registro-ar')) ?>" class="btn-sec" style="display:inline-flex;align-items:center;text-decoration:none">Cancelar</a>
     </div>
 </fieldset>
@@ -651,6 +652,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
             (lista.length < nfItens.length
                 ? ' (' + (nfItens.length - lista.length) + ' em divergência)'
                 : '');
+        atualizarConfirmar();
     }
     // Regra: XML so importa com o Header 1 (Identificacao) preenchido.
     function header1Faltando() {
@@ -1457,6 +1459,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
         chain.then(function () {
             fase('dados', 'run', 'Carregando dados na tela…');
             tempRegId = id;
+            atualizarConfirmar();
             return fetch(urlImpReg + '?id=' + encodeURIComponent(id))
                 .then(function (r) { return r.json(); });
         }).then(function (j) {
@@ -1494,20 +1497,25 @@ document.getElementById('rari-no').addEventListener('click', function () {
     document.getElementById('rari-tmp-fechar').addEventListener('click', function () {
         tmpDlg.close();
     });
-    // Concluir: grava o AR de verdade no ERP (rota ar-incluir-gravar —
-    // port do trace de inclusao). Depois remove o registro da fila.
-    document.getElementById('rari-confirmar').addEventListener('click', function () {
-        var ped = pedInpC.value.trim();
-        if (!centroCodigo() || !ped) {
-            alert('Selecione o Centro de Negócio e informe o Nº do Pedido.');
-            return;
+    // Gates do botao Confirmar — o botao so liga quando tudo confere:
+    // 1) centro + pedido; 2) NF carregada da fila; 3) toda linha da NF
+    //    associada a um item do pedido; 4) soma dos itens = Valor Doc.
+    // O mesmo teste roda no clique (defesa) e a cada mudanca de estado.
+    var btnConf = document.getElementById('rari-confirmar');
+    function confirmarMotivos() {
+        var m = [];
+        if (!centroCodigo() || !pedInpC.value.trim()) {
+            m.push('Selecione o Centro de Negócio e informe o Nº do Pedido');
         }
-        if (!tempRegId) {
-            alert('Carregue uma Nota Fiscal da fila antes de concluir.');
-            return;
+        if (!tempRegId) { m.push('Carregue uma Nota Fiscal da fila'); }
+        if (!nfItens.length) { m.push('A NF não tem itens'); }
+        var soltos = nfItens.filter(function (nf) {
+            return !pedItemPorNum(nf.pedIx); });
+        if (soltos.length) {
+            m.push(soltos.length + ' item(ns) da NF ainda sem associação ' +
+                'ao pedido (identifique-os na grade de Divergências ' +
+                'ou corrija o ITEM na comparação)');
         }
-        // regra: a AR so fecha quando a soma dos itens (prod+ipi-desc +
-        // despesas acessorias) bate com o Valor Doc do cabecalho
         if (nfItens.length) {
             var soma = parseFloat((document.getElementById('rari-despaces')
                     .value || '').replace(/\./g, '').replace(',', '.')) || 0;
@@ -1517,14 +1525,37 @@ document.getElementById('rari-no').addEventListener('click', function () {
             var doc = parseFloat((document.getElementById('rari-valordoc')
                     .value || '').replace(/\./g, '').replace(',', '.')) || 0;
             if (Math.abs(soma - doc) > 0.01) {
-                alert('A AR não pode ser incluída: a soma dos itens (' +
+                m.push('Soma dos itens (' +
                     soma.toLocaleString('pt-BR',
                         {minimumFractionDigits: 2}) + ') não confere com o ' +
-                    'Valor Doc do cabeçalho (' +
+                    'Valor Doc (' +
                     doc.toLocaleString('pt-BR',
-                        {minimumFractionDigits: 2}) + ').');
-                return;
+                        {minimumFractionDigits: 2}) + ')');
             }
+        }
+        return m;
+    }
+    function atualizarConfirmar() {
+        var m = confirmarMotivos();
+        btnConf.disabled = m.length > 0;
+        btnConf.title = m.length
+            ? 'Para incluir o AR:\n- ' + m.join('\n- ')
+            : 'Concluir e gravar o AR';
+    }
+    ['rari-valordoc', 'rari-despaces'].forEach(function (id) {
+        document.getElementById(id).addEventListener('input', atualizarConfirmar);
+    });
+    pedInpC.addEventListener('change', atualizarConfirmar);
+    document.getElementById('rari-centro').addEventListener('change', atualizarConfirmar);
+    atualizarConfirmar();
+    // Concluir: grava o AR de verdade no ERP (rota ar-incluir-gravar —
+    // port do trace de inclusao). Depois remove o registro da fila.
+    document.getElementById('rari-confirmar').addEventListener('click', function () {
+        var ped = pedInpC.value.trim();
+        var motivos = confirmarMotivos();
+        if (motivos.length) {
+            alert('O AR não pode ser incluída:\n\n- ' + motivos.join('\n- '));
+            return;
         }
         if (!confirm('Concluir e GRAVAR o AR do pedido ' + ped +
                 ' na base ' + document.getElementById('rari-base').value +
@@ -1545,6 +1576,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 }
                 alert(msg);
                 tempRegId = null;
+                atualizarConfirmar();
                 document.getElementById('rari-impprog').hidden = true;
             })
             .catch(function (e) { alert(e.message); });
