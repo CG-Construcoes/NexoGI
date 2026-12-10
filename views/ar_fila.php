@@ -44,6 +44,13 @@
 .fla tbody tr[data-id]:hover.errf td {background:#fef08a}
 .fla tbody tr[data-id]:hover.div td {background:#fde8e8}
 .fla .vazio {color:#94a3b8;text-align:center;padding:18px}
+.fla .flt {display:flex;gap:14px;align-items:end;margin:0 0 8px;
+    padding:6px 8px;background:#f4f7fb;border:1px solid #dbe4ee;border-radius:6px}
+.fla .flt label {display:flex;flex-direction:column;gap:2px;font-size:11px;
+    font-weight:700;color:#33475c}
+.fla .flt input {height:24px;width:180px;padding:0 6px;font-size:12px;
+    border:1px solid #a3b3c4;border-radius:4px}
+.fla .flt .fcnt {font-size:11px;color:#5d7185;margin-left:auto}
 </style>
 
 <div class="fla">
@@ -61,6 +68,17 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     <button type="button" class="imp" id="fl-importar">&#9193; Importar Dados</button>
     <div class="pbar" id="fl-pbar" hidden><div class="pfill" id="fl-pfill"></div></div>
     <span class="pmsg" id="fl-pmsg"></span>
+</div>
+
+<div class="flt">
+    <label>Fornecedor <input id="fl-f-forn" autocomplete="off"
+        placeholder="parte do nome"></label>
+    <label>Centro de Negócio <input id="fl-f-centro" autocomplete="off"
+        placeholder="código ou nome"></label>
+    <label>Núcleo <input id="fl-f-nucleo" autocomplete="off"
+        placeholder="código ou nome"></label>
+    <button type="button" class="btn-sec" id="fl-f-limpar">Limpar</button>
+    <span class="fcnt" id="fl-f-count"></span>
 </div>
 
 <table class="tabela"><thead><tr>
@@ -94,6 +112,10 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         : ($importado && $naut !== '' ? 'st st-naut' : 'st');
 ?>
     <tr data-id="<?= (int) $r['AR_Temp_Id'] ?>" data-need="<?= $need ?>"<?= $cls ?>
+        data-forn="<?= e(mb_strtolower((string) ($r['Ped_Fornecedor'] ?? ''))) ?>"
+        data-centro="<?= e(mb_strtolower(
+            trim(($r['Centro_Cod'] ?? '') . ' ' . ($r['Centro_Nome'] ?? '')))) ?>"
+        data-nucleo="<?= e(mb_strtolower((string) ($r['Nucleo'] ?? ''))) ?>"
         title="Clique para abrir na inclusão de AR">
         <td><?= (int) $r['AR_Temp_Id'] ?></td>
         <td><?= e($r['Base']) ?></td>
@@ -145,6 +167,41 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         ultimosErros = [],
         NCOLS = 13,
         urlDel = <?= json_encode(url('ar-temp-excluir')) ?>;
+
+    // filtros de consulta: fornecedor / centro / nucleo (contem,
+    // case-insensitive, no texto ja exibido na linha)
+    var fForn = document.getElementById('fl-f-forn'),
+        fCen = document.getElementById('fl-f-centro'),
+        fNuc = document.getElementById('fl-f-nucleo'),
+        fCount = document.getElementById('fl-f-count');
+    function norm(s) { return (s || '').toLowerCase(); }
+    function filtrar() {
+        var a = norm(fForn.value), b = norm(fCen.value),
+            c = norm(fNuc.value), vis = 0, tot = 0;
+        document.querySelectorAll('#fl-linhas tr[data-id]')
+            .forEach(function (tr) {
+                var okF = (!a || tr.dataset.forn.indexOf(a) >= 0)
+                    && (!b || tr.dataset.centro.indexOf(b) >= 0)
+                    && (!c || tr.dataset.nucleo.indexOf(c) >= 0);
+                tr.style.display = okF ? '' : 'none';
+                var nxt = tr.nextElementSibling;
+                if (nxt && nxt.className === 'errdet') {
+                    nxt.style.display = okF ? '' : 'none';
+                }
+                tot++;
+                if (okF) { vis++; }
+            });
+        fCount.textContent = (a || b || c)
+            ? vis + ' de ' + tot + ' registro(s)' : '';
+    }
+    [fForn, fCen, fNuc].forEach(function (i) {
+        i.addEventListener('input', filtrar);
+    });
+    document.getElementById('fl-f-limpar').addEventListener('click',
+        function () {
+            fForn.value = fCen.value = fNuc.value = '';
+            filtrar();
+        });
 
     // voltar a tela anterior; se a fila foi aberta direto, vai ao menu
     document.getElementById('fl-voltar').addEventListener('click',

@@ -28,6 +28,7 @@ $ROTAS_TELA = [
     'ar-temp-excluir' => 'ar-fila',
     'ar-temp-chave' => 'ar-fila',
     'ar-imp-reg' => 'registro-ar',
+    'ar-imp-itens' => 'registro-ar',
     'ar-incluir-gravar' => 'registro-ar',
     'ar-temp-limpar' => 'registro-ar',
     'ar-fila' => 'ar-fila',
@@ -2216,6 +2217,58 @@ switch ($rota) {
         // preenchimento manual
         echo json_encode(['ok' => true, 'imp' => $imp,
             'reg' => $reg[0]], JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+
+    case 'ar-imp-itens':
+        // POST {id, itens(json)}: persiste o estado final da comparacao —
+        // ITEM associado ao pedido (Ped_Item) + quantidades/valores
+        // reescalados pela QTD da AR (recebimento parcial com saldo).
+        // A gravacao do AR (rarg_incluir) usa estes valores.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            if (!csrf_valido()) {
+                throw new InvalidArgumentException(
+                    'Sessão expirada — recarregue a tela e tente novamente.');
+            }
+            $id = (int) ($_POST['id'] ?? 0);
+            $itens = json_decode((string) ($_POST['itens'] ?? '[]'), true);
+            if ($id <= 0 || !is_array($itens)) {
+                throw new InvalidArgumentException('Dados inválidos.');
+            }
+            $imp = af_imp_get($id);
+            if (!$imp) {
+                throw new InvalidArgumentException(
+                    'Importe o XML antes de ajustar os itens.');
+            }
+            $impId = (int) $imp['AR_Imp_Id'];
+            $seqs = [];
+            foreach ($imp['itens'] as $ii) {
+                $seqs[(int) $ii['Seq']] = true;
+            }
+            $n = 0;
+            foreach ($itens as $it) {
+                $seq = (int) ($it['seq'] ?? 0);
+                $pedIx = (int) ($it['pedIx'] ?? 0);
+                if (!isset($seqs[$seq]) || $pedIx < 1) { continue; }
+                execute('UPDATE msoft.AR_Imp_Item
+                    SET Ped_Item = ?, Qtd = ?, Vlr_Prod = ?,
+                        Vlr_IPI = ?, Vlr_Desc = ?
+                    WHERE AR_Imp_Id = ? AND Seq = ?',
+                    [$pedIx, (float) ($it['qtd'] ?? 0),
+                     (float) ($it['vprod'] ?? 0), (float) ($it['vipi'] ?? 0),
+                     (float) ($it['vdesc'] ?? 0), $impId, $seq]);
+                $n++;
+            }
+            echo json_encode(['ok' => true, 'itens' => $n],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
         exit;
 
     case 'ar-incluir-gravar':

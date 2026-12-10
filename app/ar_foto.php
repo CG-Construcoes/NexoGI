@@ -75,7 +75,7 @@ function af_listar(string $base, string $centro, int $pedido): array
  *  com captura pendente, do mais novo ao mais antigo). */
 function af_listar_tudo(int $limite = 500): array
 {
-    return query('SELECT TOP ' . (int) $limite . '
+    $regs = query('SELECT TOP ' . (int) $limite . '
         t.AR_Temp_Id, t.Base, t.Centro_Cod, t.Centro_Nome,
         t.Pedido_CentroNumero, t.NF_Chave,
         CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
@@ -87,6 +87,34 @@ function af_listar_tudo(int $limite = 500): array
         FROM msoft.AR_Temp t
         LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
         ORDER BY t.CriadoEm DESC');
+    // mapa centro -> nucleo por base (para o filtro Nucleo da tela)
+    $porBase = [];
+    foreach ($regs as $r) {
+        $porBase[(string) $r['Base']][(string) $r['Centro_Cod']] = true;
+    }
+    $mapa = [];
+    foreach ($porBase as $b => $cs) {
+        try {
+            $ph = implode(',', array_fill(0, count($cs), '?'));
+            foreach (query("SELECT
+                    RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod) cc,
+                    RTRIM(cc.Nucleo_Cod) nuc, RTRIM(n.Nucleo_Nome) nn
+                FROM Centro_de_Custo cc
+                LEFT JOIN Nucleo_de_Negocio n ON n.Nucleo_Cod = cc.Nucleo_Cod
+                WHERE RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod)
+                    IN ({$ph})", array_keys($cs), rar_banco($b)) as $r) {
+                $mapa[$b][$r['cc']] =
+                    trim(($r['nuc'] ?? '') . ' ' . ($r['nn'] ?? ''));
+            }
+        } catch (Throwable) {
+            // sem o mapa o filtro de nucleo fica vazio, mas a fila abre
+        }
+    }
+    foreach ($regs as &$r) {
+        $r['Nucleo'] = $mapa[$r['Base']][$r['Centro_Cod']] ?? '';
+    }
+    unset($r);
+    return $regs;
 }
 
 /** Registros ja existentes na fila para o pedido — usados no aviso

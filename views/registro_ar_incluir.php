@@ -91,6 +91,8 @@
 .cmp-2col .cmp-item {width:46px;height:18px;font-size:11px;font-weight:700;
     text-align:center;border:1px solid #a3b3c4;border-radius:3px;background:#fff;
     color:#172b45;padding:0 2px}
+.cmp-2col .cmp-qtd {width:64px;text-align:right;
+    border-color:#b45309;background:#fffbeb}
 .cmp-2col .cmp-item:focus {border-color:#2563eb;outline:none}
 </style>
 
@@ -866,13 +868,14 @@ document.getElementById('rari-no').addEventListener('click', function () {
             (grupos[nf.pedIx] = grupos[nf.pedIx] || []).push(nf);
         });
         var usados = {}, difs = 0;
-        var linhaPed = function (vals, dif) {
+        var linhaPed = function (vals, dif, inpQ) {
             var trp = document.createElement('tr');
             if (dif) { trp.className = 'cmp-dif'; }
             vals.forEach(function (v, ix) {
                 var c = document.createElement('td');
                 if (ix >= 3) { c.className = 'col-valor'; }
-                c.textContent = v;
+                if (ix === 3 && inpQ) { c.append(inpQ); }
+                else { c.textContent = v; }
                 trp.append(c);
             });
             tbP.append(trp);
@@ -885,15 +888,20 @@ document.getElementById('rari-no').addEventListener('click', function () {
             usados[num] = 1;
             g.forEach(function (nf) { sumQ += nf.qtd; sumV += nf.vprod; });
             var qp = parseFloat(pd.PedItem_Quantidade || 0),
-                tp = parseFloat(pd.Total_Item || 0),
-                dif = !g.length || Math.abs(sumQ - qp) > 0.005 || Math.abs(sumV - tp) > 0.01;
+                qa = parseFloat(pd.qtdAr || 0) || qp,
+                tp = Math.round(qa * parseFloat(pd.PedItem_PrecoInsumo || 0)
+                    * 100) / 100,
+                dif = !g.length || Math.abs(sumQ - qa) > 0.005
+                    || Math.abs(sumV - tp) > 0.01;
             if (dif) { difs++; }
             var linhas = Math.max(g.length, 1);
             for (var k = 0; k < linhas; k++) {
                 linhaPed(k === 0
                     ? [pd.PedItem_Item, pd.Insumo_CodC || '', pd.Especificacao || '',
-                       fmt(qp, 4), fmt(parseFloat(pd.PedItem_PrecoInsumo || 0)), fmt(tp)]
-                    : ['', '', '', '', '', ''], dif);
+                       fmt(qa, 4), fmt(parseFloat(pd.PedItem_PrecoInsumo || 0)),
+                       fmt(tp)]
+                    : ['', '', '', '', '', ''], dif,
+                    k === 0 ? inputQtdPed(pd, qp) : null);
             }
             g.forEach(function (nf) { tbN.append(linhaNf(nf, dif)); });
             // item do pedido sem linha da NF: buraco vazio para manter o alinhamento
@@ -918,7 +926,38 @@ document.getElementById('rari-no').addEventListener('click', function () {
             pedItens.length + ' itens no pedido, ' + nfItens.length + ' na NF — ' +
             (difs ? difs + ' inconsistência(s).' : 'tudo confere. ') +
             'Edite o ITEM da NF para o nº do item do pedido; itens repetidos somam. ' +
-            'Quantidades acima do pedido são ajustadas ao fechar.';
+            'Reduza a QTD. do pedido para receber menos nesta AR — ' +
+            'o saldo fica pendente no sistema.';
+    }
+    // QTD. do pedido editavel = quantidade coberta por esta AR;
+    // reduzir deixa o restante como saldo pendente no sistema
+    function inputQtdPed(pd, qp) {
+        var qa = parseFloat(pd.qtdAr || 0) || qp,
+            inp = document.createElement('input');
+        inp.className = 'cmp-item cmp-qtd';
+        inp.value = fmt(qa, 4);
+        inp.title = qa < qp
+            ? 'Recebendo ' + fmt(qa, 4) + ' de ' + fmt(qp, 4)
+                + ' — saldo de ' + fmt(qp - qa, 4)
+                + ' fica pendente no sistema'
+            : 'Quantidade coberta por esta AR (pedido: ' + fmt(qp, 4)
+                + ') — reduza para deixar saldo pendente';
+        inp.inputMode = 'decimal';
+        inp.addEventListener('change', function () {
+            var v = parseFloat(String(inp.value).replace(/\./g, '')
+                .replace(',', '.'));
+            if (isNaN(v) || v <= 0 || v > qp + 0.000001) {
+                alert('A quantidade deve ser maior que zero e no máximo '
+                    + 'a do pedido (' + fmt(qp, 4) + ').');
+                inp.value = fmt(parseFloat(pd.qtdAr || 0) || qp, 4);
+                return;
+            }
+            pd.qtdAr = v;
+            renderCmp();
+            renderDivergencias();
+            atualizarConfirmar();
+        });
+        return inp;
     }
     // linha da NF: ITEM editavel + dados
     function linhaNf(nf, dif) {
@@ -1009,34 +1048,59 @@ document.getElementById('rari-no').addEventListener('click', function () {
             })
         }).catch(function () {});
     }
-    // regra: soma das qtds da NF de um item > qtd do pedido -> limita ao pedido
-    // (reescala todos os itens do grupo na mesma proporcao); menor -> fica a da NF
+    // regra: soma das qtds ORIGINAIS da NF de um item > qtd da AR do
+    // item (QTD. editada no lado do pedido; padrao = qtd do pedido)
+    // -> reescala o grupo na mesma proporcao; menor -> restaura os
+    // originais (permite voltar a aumentar a qtd depois de reduzir)
     function aplicarLimitePedido() {
         var qp = {}, g = {}, ajustados = 0;
         pedItens.forEach(function (pd, i) {
             qp[parseInt(pd.PedItem_Item, 10) || (i + 1)] =
-                parseFloat(pd.PedItem_Quantidade || 0);
+                parseFloat(pd.qtdAr || 0)
+                || parseFloat(pd.PedItem_Quantidade || 0);
         });
-        nfItens.forEach(function (nf) { (g[nf.pedIx] = g[nf.pedIx] || []).push(nf); });
+        nfItens.forEach(function (nf) {
+            if (nf.qtd0 === undefined) {
+                nf.qtd0 = nf.qtd; nf.vprod0 = nf.vprod;
+                nf.vipi0 = nf.vipi; nf.vdesc0 = nf.vdesc;
+            }
+            (g[nf.pedIx] = g[nf.pedIx] || []).push(nf);
+        });
         Object.keys(g).forEach(function (k) {
             var limite = qp[k] || 0, itens = g[k], sq = 0;
-            itens.forEach(function (nf) { sq += nf.qtd; });
-            if (limite > 0 && sq > limite + 0.000001) {
-                var f = limite / sq;
-                itens.forEach(function (nf) {
-                    nf.qtd *= f;
-                    nf.vprod = nf.qtd * nf.vun;
-                    nf.vipi *= f;
-                    nf.vdesc *= f;
-                });
-                ajustados += itens.length;
-            }
+            itens.forEach(function (nf) { sq += nf.qtd0; });
+            var f = (limite > 0 && sq > limite + 0.000001)
+                ? limite / sq : 1;
+            itens.forEach(function (nf) {
+                nf.qtd = nf.qtd0 * f;
+                nf.vprod = nf.qtd * nf.vun;
+                nf.vipi = nf.vipi0 * f;
+                nf.vdesc = nf.vdesc0 * f;
+            });
+            if (f < 1) { ajustados += itens.length; }
         });
         return ajustados;
+    }
+    // persiste o estado final da comparacao no servidor (ITEM associado
+    // + quantidades/valores reescalados): a gravacao do AR os usa
+    function sincronizarItens() {
+        if (!tempRegId || !nfItens.length) { return Promise.resolve(); }
+        var fd = new FormData();
+        fd.append('id', tempRegId);
+        fd.append('csrf', <?= json_encode(csrf_token()) ?>);
+        fd.append('itens', JSON.stringify(nfItens.map(function (nf) {
+            return {seq: nf.seq, pedIx: nf.pedIx, qtd: nf.qtd,
+                vprod: nf.vprod, vipi: nf.vipi, vdesc: nf.vdesc};
+        })));
+        return fetch(<?= json_encode(url('ar-imp-itens')) ?>,
+                {method: 'POST', body: fd})
+            .then(function (r) { return r.json(); })
+            .catch(function () { return {ok: false}; });
     }
     cmpDlg.addEventListener('close', function () {
         if (aplicarLimitePedido()) { renderItens(); }
         renderDivergencias();
+        sincronizarItens();
     });
     // ---- Divergencias Pedido x NF: grid fixo abaixo dos itens ----
     var pedAtual = '';
@@ -1072,16 +1136,18 @@ document.getElementById('rari-no').addEventListener('click', function () {
             usados[num] = 1;
             g.forEach(function (nf) { sq += nf.qtd; sv += nf.vprod; });
             var qp = parseFloat(pd.PedItem_Quantidade || 0),
-                tp = parseFloat(pd.Total_Item || 0),
+                qa = parseFloat(pd.qtdAr || 0) || qp,
+                tp = Math.round(qa * parseFloat(pd.PedItem_PrecoInsumo || 0)
+                    * 100) / 100,
                 falta = !g.length,
-                difQ = Math.abs(sq - qp) > 0.005,
+                difQ = Math.abs(sq - qa) > 0.005,
                 difV = Math.abs(sv - tp) > 0.01;
             if (!falta && !difQ && !difV) { return; }
             var obs = falta ? 'Sem item na NF'
                 : (difQ && difV) ? 'Quantidade e valor divergentes'
                 : difQ ? 'Quantidade divergente' : 'Valor divergente';
             linha([pd.PedItem_Item, pd.Insumo_CodC || '', pd.Especificacao || '',
-                   fmt(qp, 4), fmt(sq, 4), fmt(sq - qp, 4),
+                   fmt(qa, 4), fmt(sq, 4), fmt(sq - qa, 4),
                    fmt(tp), fmt(sv), fmt(sv - tp), obs]);
         });
         // itens da NF sem item correspondente no pedido
@@ -1580,6 +1646,20 @@ document.getElementById('rari-no').addEventListener('click', function () {
     // Concluir: grava o AR de verdade no ERP (rota ar-incluir-gravar —
     // port do trace de inclusao). Depois remove o registro da fila.
     document.getElementById('rari-confirmar').addEventListener('click', function () {
+        // aplica a qtd da AR nos itens da NF; se reescalou, o Valor Doc
+        // passa a ser a soma ajustada (e o que sera gravado)
+        if (aplicarLimitePedido()) {
+            renderItens();
+            renderDivergencias();
+            var s2 = parseFloat((document.getElementById('rari-despaces')
+                    .value || '').replace(/\./g, '').replace(',', '.')) || 0;
+            nfItens.forEach(function (n2) {
+                s2 += n2.vprod + n2.vipi - n2.vdesc;
+            });
+            document.getElementById('rari-valordoc').value =
+                s2.toLocaleString('pt-BR', {minimumFractionDigits: 2,
+                    maximumFractionDigits: 2});
+        }
         var ped = pedInpC.value.trim();
         var motivos = confirmarMotivos();
         if (motivos.length) {
@@ -1594,7 +1674,10 @@ document.getElementById('rari-no').addEventListener('click', function () {
         var fd = new FormData();
         fd.append('id', tempRegId);
         fd.append('csrf', <?= json_encode(csrf_token()) ?>);
-        fetch(<?= json_encode(url('ar-incluir-gravar')) ?>, {method: 'POST', body: fd})
+        sincronizarItens().then(function () {
+            return fetch(<?= json_encode(url('ar-incluir-gravar')) ?>,
+                {method: 'POST', body: fd});
+        })
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 if (!j.ok) { throw new Error(j.erro || 'Falha ao incluir.'); }
