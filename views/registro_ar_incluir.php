@@ -1127,6 +1127,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
     var pedInpC = document.getElementById('rari-pedido'),
         tmpDlg = document.getElementById('rari-tmp-dlg'),
         tempRegId = null,
+        pedAutObs = '',
         urlTmp = <?= json_encode(url('ar-temp')) ?>,
         urlTmpConv = <?= json_encode(url('ar-temp-converter')) ?>,
         urlTmpImp = <?= json_encode(url('ar-temp-importar')) ?>,
@@ -1459,6 +1460,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
         chain.then(function () {
             fase('dados', 'run', 'Carregando dados na tela…');
             tempRegId = id;
+            pedAutObs = '';
             atualizarConfirmar();
             return fetch(urlImpReg + '?id=' + encodeURIComponent(id))
                 .then(function (r) { return r.json(); });
@@ -1473,6 +1475,12 @@ document.getElementById('rari-no').addEventListener('click', function () {
             }
             btnPdf.hidden = false;
             pedAtual = String((j.reg || {}).Pedido_CentroNumero || '');
+            pedAutObs = (j.reg || {}).PedAutObs || '';
+            if (pedAutObs) {
+                alert('⚠ ' + pedAutObs + '.\n\nOs dados foram carregados, '
+                    + 'mas a AR só poderá ser confirmada após a '
+                    + 'autorização do pedido.');
+            }
             if (j.imp) {
                 preencherImp(j.imp, j.reg || {});
             } else {
@@ -1508,6 +1516,10 @@ document.getElementById('rari-no').addEventListener('click', function () {
             m.push('Selecione o Centro de Negócio e informe o Nº do Pedido');
         }
         if (!tempRegId) { m.push('Carregue uma Nota Fiscal da fila'); }
+        if (pedAutObs) {
+            m.push('Pedido ainda não autorizado — aguarde a autorização '
+                + 'do pedido para confirmar a AR');
+        }
         if (!nfItens.length) { m.push('A NF não tem itens'); }
         var soltos = nfItens.filter(function (nf) {
             return !pedItemPorNum(nf.pedIx); });
@@ -1577,6 +1589,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 }
                 alert(msg);
                 tempRegId = null;
+                pedAutObs = '';
                 atualizarConfirmar();
                 document.getElementById('rari-impprog').hidden = true;
             })

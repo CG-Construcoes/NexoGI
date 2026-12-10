@@ -60,6 +60,7 @@ function af_excluir(int $id): int
 function af_listar(string $base, string $centro, int $pedido): array
 {
     return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ErroImp, t.Campos,
+            t.PedAutObs,
             CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
             CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
             CASE WHEN ai.AR_Imp_Id IS NULL THEN 0 ELSE 1 END temImp,
@@ -80,7 +81,7 @@ function af_listar_tudo(int $limite = 500): array
         CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
         CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
         CONVERT(varchar(19), t.ImportadoEm, 120) ImportadoEm, t.QtdDiv,
-        t.ErroImp,
+        t.ErroImp, t.PedAutObs,
         ai.Ped_Fornecedor, ai.Ped_Valor,
         t.Usuario, CONVERT(varchar(19), t.CriadoEm, 120) CriadoEm
         FROM msoft.AR_Temp t
@@ -144,7 +145,7 @@ function af_get(int $id): ?array
             Pedido_CentroNumero, NF_Chave, NF_Xml, Campos, Usuario,
             CONVERT(varchar(19), CriadoEm, 120) CriadoEm,
             CONVERT(varchar(19), ImportadoEm, 120) ImportadoEm, QtdDiv,
-            ErroImp,
+            ErroImp, PedAutObs,
             CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
             CASE WHEN NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
             CASE WHEN EXISTS (SELECT 1 FROM msoft.AR_Imp ai
@@ -456,12 +457,71 @@ function af_importar(int $id, bool $forcar = false): array
     $imp['cab']['ped_total'] = $div['ped_total'];
     af_imp_gravar($id, $imp);
     $qtdDiv = count($div['divs']);
+    // regra da fila: pedido AINDA NAO autorizado — os dados ficam
+    // salvos (AR_Imp*) mas o registro leva a observacao PedAutObs e
+    // o evento vai para a auditoria permanente; pedido autorizado
+    // segue o fluxo normal para a tela de AR
+    $pedAut = $div['ped_aut'] ?? null;
+    if ($pedAut === false) {
+        $obs = 'Pedido ainda não autorizado — nota importada '
+            . 'aguardando a autorização do pedido';
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = ?
+            WHERE AR_Temp_Id = ?', [$obs, $id]);
+        af_auditoria($id, $reg, $obs);
+    } else {
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = NULL
+            WHERE AR_Temp_Id = ?', [$id]);
+    }
     execute('UPDATE msoft.AR_Temp
         SET ImportadoEm = sysdatetime(), QtdDiv = ?, ErroImp = NULL
         WHERE AR_Temp_Id = ?', [$qtdDiv, $id]);
     return ['ok' => true, 'etapa' => 'fim', 'chave' => $chave,
-            'div' => $qtdDiv, 'tipo' => $imp['tipo'],
+            'div' => $qtdDiv, 'tipo' => $imp['tipo'], 'pedAut' => $pedAut,
             'forn' => $div['ped_forn'], 'vlr' => $div['ped_total']];
+}
+
+/** O pedido ja foi autorizado? (Instrucao_Data preenchida — mesma
+ *  regra da tela de pedidos: aut = NOT NULL). null = nao encontrado. */
+function af_ped_autorizado(string $base, string $centro,
+                           int $pedCen): ?bool
+{
+    $centroC = preg_replace('/\D/', '', $centro);
+    $emp = substr($centro, 0, strlen($centro) - 6);
+    $fil = substr($centroC, 0, 2);
+    $cen = substr($centroC, 2, 4);
+    if ($emp === '' || $fil === '' || $cen === '') { return null; }
+    try {
+        $r = query("SELECT Instrucao_Data FROM Pedido
+            WHERE Pedido_CentroNumero = ?
+              AND RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod) = ?",
+            [$pedCen, $emp . $fil . $cen], rar_banco($base));
+    } catch (Throwable) {
+        return null;
+    }
+    if (!$r) { return null; }
+    return $r[0]['Instrucao_Data'] !== null;
+}
+
+/** Evento permanente de auditoria da fila (msoft.AR_Auditoria — criada
+ *  por scripts/migrar_ar_pedaut.sql; ate a tabela existir a chamada e
+ *  ignorada e a obs continua visivel em AR_Temp.PedAutObs). */
+function af_auditoria(int $tempId, array $reg, string $obs): void
+{
+    try {
+        $ja = query('SELECT 1 x FROM msoft.AR_Auditoria
+            WHERE AR_Temp_Id = ? AND Obs = ?', [$tempId, $obs]);
+        if ($ja) { return; }
+        execute('INSERT INTO msoft.AR_Auditoria
+            (AR_Temp_Id, Base, Centro_Cod, Pedido_CentroNumero,
+             NF_Chave, Obs, Usuario)
+            VALUES (?,?,?,?,?,?,?)',
+            [$tempId, (string) $reg['Base'], (string) $reg['Centro_Cod'],
+             (int) $reg['Pedido_CentroNumero'],
+             $reg['NF_Chave'] ?? null, $obs,
+             (string) ($_SESSION['usuario'] ?? '')]);
+    } catch (Throwable) {
+        // tabela ainda nao criada no CGGestao
+    }
 }
 
 /** Parse do XML da NF em array normalizado (cab + itens + parcelas).
@@ -632,7 +692,7 @@ function af_divergencias(string $base, string $centro, int $pedido,
                 'dQ' => null, 'tPed' => null, 'tNf' => $nf['vprod'],
                 'dV' => null, 'obs' => 'Pedido não encontrado'];
         }
-        return ['itens' => $itens, 'divs' => $divs,
+        return ['itens' => $itens, 'divs' => $divs, 'ped_aut' => null,
                 'ped_forn' => null, 'ped_total' => null];
     }
     $pedItens = $d['itens'];
@@ -696,6 +756,7 @@ function af_divergencias(string $base, string $centro, int $pedido,
             'obs' => 'Item da NF sem item ' . $nf['pedIx'] . ' no pedido'];
     }
     return ['itens' => $itens, 'divs' => $divs,
+            'ped_aut' => !empty($d['cab']['Instrucao_Data']),
             'ped_forn' => trim((string) ($d['cab']['Fornecedor'] ?? '')) ?: null,
             'ped_total' => $pedTotal];
 }

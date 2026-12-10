@@ -14,6 +14,7 @@
 .fla .st-run {color:#1d4ed8;font-weight:700}
 .fla .st-ok {color:#15803d;font-weight:700}
 .fla .st-err {color:#b91c1c;font-weight:700}
+.fla .st-naut {color:#b45309;font-weight:700}
 .fla tr.div td {color:#b91c1c}
 .fla tr.errdet td {background:#fdecec;color:#b91c1c;font-size:11px;
     padding:3px 10px;white-space:normal;word-break:break-word;
@@ -75,11 +76,13 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     $importado = !empty($r['ImportadoEm']);
     $div = (int) ($r['QtdDiv'] ?? 0);
     $erro = trim((string) ($r['ErroImp'] ?? ''));
+    $naut = trim((string) ($r['PedAutObs'] ?? ''));
     if ($erro !== '') {
         $st = '✖ Erro';
     } else {
         $st = $importado
-            ? ($div > 0 ? '⚠ ' . $div . ' divergência(s)' : '✔ Importado')
+            ? ($naut !== '' ? '⊘ Pedido não autorizado'
+                : ($div > 0 ? '⚠ ' . $div . ' divergência(s)' : '✔ Importado'))
             : ($r['temXml'] ? 'XML disponível'
             : ($r['NF_Chave'] ? 'Chave identificada'
             : ($r['temPdf'] ? 'Aguardando importação' : 'Vazio')));
@@ -87,7 +90,8 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     $need = $importado || $erro !== '' ? 0 : 1;
     $cls = $erro !== '' ? ' class="errf"'
         : ($importado && $div > 0 ? ' class="div"' : '');
-    $stCls = $erro !== '' || ($importado && $div > 0) ? 'st st-err' : 'st';
+    $stCls = $erro !== '' || ($importado && $div > 0) ? 'st st-err'
+        : ($importado && $naut !== '' ? 'st st-naut' : 'st');
 ?>
     <tr data-id="<?= (int) $r['AR_Temp_Id'] ?>" data-need="<?= $need ?>"<?= $cls ?>
         title="Clique para abrir na inclusão de AR">
@@ -268,6 +272,12 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         if (j.vlr !== null && j.vlr !== undefined) {
             tr.cells[5].textContent = Number(j.vlr).toLocaleString('pt-BR',
                 {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+        if (j.pedAut === false) {
+            st.className = 'st st-naut';
+            st.textContent = '⊘ Pedido não autorizado'
+                + (j.div ? ' · ' + j.div + ' div.' : '');
+            return 'ok';
         }
         if (j.div > 0) {
             tr.className = 'div';

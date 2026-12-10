@@ -2193,7 +2193,7 @@ switch ($rota) {
         $id = (int) ($_GET['id'] ?? 0);
         $imp = af_imp_get($id);
         $reg = query('SELECT AR_Temp_Id, Pedido_CentroNumero, NF_Chave,
-                ErroImp,
+                ErroImp, PedAutObs, Base, Centro_Cod,
                 CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf
             FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
         if (!$reg) {
@@ -2201,6 +2201,16 @@ switch ($rota) {
             echo json_encode(['ok' => false,
                 'erro' => 'Registro não encontrado.']);
             exit;
+        }
+        // pedido autorizado depois da importacao? limpa a obs —
+        // o registro volta ao fluxo normal (a auditoria ja registrou)
+        if (trim((string) ($reg[0]['PedAutObs'] ?? '')) !== ''
+            && af_ped_autorizado((string) $reg[0]['Base'],
+                (string) $reg[0]['Centro_Cod'],
+                (int) $reg[0]['Pedido_CentroNumero']) === true) {
+            execute('UPDATE msoft.AR_Temp SET PedAutObs = NULL
+                WHERE AR_Temp_Id = ?', [$id]);
+            $reg[0]['PedAutObs'] = null;
         }
         // sem importacao (imp=null) a tela ainda recebe chave + pdf p/
         // preenchimento manual

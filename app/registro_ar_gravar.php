@@ -737,6 +737,16 @@ function rarg_incluir(int $tempId): array
     $ped = pedido_detalhe($reg['Base'], (string) $reg['Pedido_CentroNumero'],
         $banco, $centroCodC);
     if (!$ped) { return ['ok' => false, 'erro' => 'Pedido não encontrado na base ' . $banco]; }
+    // regra da fila: pedido sem autorizacao nao gera AR — marca a
+    // observacao e registra na auditoria
+    if (empty($ped['cab']['Instrucao_Data'])) {
+        $obs = 'Pedido ainda não autorizado — a AR só pode ser '
+            . 'incluída após a autorização do pedido.';
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = ?
+            WHERE AR_Temp_Id = ?', [$obs, $tempId]);
+        af_auditoria($tempId, $reg, $obs);
+        return ['ok' => false, 'erro' => $obs];
+    }
     $pedNum = (int) $ped['cab']['Pedido_Numero'];
 
     $q = $pdo->prepare("SELECT pi.PedItem_Item, pi.PedItem_Numero,
