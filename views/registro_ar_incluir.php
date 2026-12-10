@@ -398,6 +398,8 @@ Use o botão <strong>XML</strong> para importar uma NF-e e preencher os campos.<
 <fieldset><legend>Rodapé</legend>
     <div class="rari-log">Criado por: — | Última alteração: — | Usuário: — | Estação: —</div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+        <button type="button" class="btn-mini" id="rari-analisar" disabled
+            title="Carregue uma Nota Fiscal para comparar">&#9878; Analisar divergências</button>
         <button type="button" class="btn-mini" id="rari-confirmar" disabled>Confirmar</button>
         <a href="<?= e(url('registro-ar')) ?>" class="btn-sec" style="display:inline-flex;align-items:center;text-decoration:none">Cancelar</a>
     </div>
@@ -1509,7 +1511,18 @@ document.getElementById('rari-no').addEventListener('click', function () {
     // 1) centro + pedido; 2) NF carregada da fila; 3) toda linha da NF
     //    associada a um item do pedido; 4) soma dos itens = Valor Doc.
     // O mesmo teste roda no clique (defesa) e a cada mudanca de estado.
-    var btnConf = document.getElementById('rari-confirmar');
+    var btnConf = document.getElementById('rari-confirmar'),
+        btnAna = document.getElementById('rari-analisar');
+    // reabre a tela comparativa Pedido x NF; se ainda nao foi montada
+    // (usuario pulou o passo), roda a comparacao do pedido antes
+    btnAna.addEventListener('click', function () {
+        if (pedItens.length && nfItens.length) {
+            renderCmp();
+            cmpDlg.showModal();
+        } else if (pedInpC.value.trim()) {
+            document.getElementById('rari-ped-ok').click();
+        }
+    });
     function confirmarMotivos() {
         var m = [];
         if (!centroCodigo() || !pedInpC.value.trim()) {
@@ -1549,6 +1562,10 @@ document.getElementById('rari-no').addEventListener('click', function () {
     }
     function atualizarConfirmar() {
         var m = confirmarMotivos();
+        btnAna.disabled = !nfItens.length;
+        btnAna.title = nfItens.length
+            ? 'Reabrir a comparação Pedido × Nota Fiscal'
+            : 'Carregue uma Nota Fiscal para comparar';
         btnConf.disabled = m.length > 0;
         btnConf.title = m.length
             ? 'Para incluir o AR:\n- ' + m.join('\n- ')
