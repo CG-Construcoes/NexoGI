@@ -1711,7 +1711,14 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 atualizarConfirmar();
                 document.getElementById('rari-impprog').hidden = true;
             })
-            .catch(function (e) { alert(e.message); });
+            .catch(function (e) {
+                // regra: erro na inclusao cancela o processo — a tela
+                // volta ao estado inicial; o registro permanece na
+                // fila para nova tentativa (nao precisa refotografar)
+                alert(e.message + '\n\nA inclusão foi cancelada. '
+                    + 'O registro continua na fila — tente novamente.');
+                location.reload();
+            });
     });
     document.getElementById('rari-cmp-fechar').addEventListener('click', function () {
         cmpDlg.close();

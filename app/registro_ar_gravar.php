@@ -955,22 +955,15 @@ function rarg_incluir(int $tempId): array
               AND Ent_Numero_ConhecimentoFrete <> ?')
             ->execute([$ent, $arNum, $ent]);
 
-        $pdo->commit();
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        return ['ok' => false, 'erro' => 'Falha na gravação: ' . $e->getMessage()];
-    }
-
-    // --- pos-commit: natureza, digitalizacao do PDF, auditoria ---
-    try {
+        // natureza + digitalizacao + auditoria DENTRO da transacao:
+        // qualquer falha cancela a inclusao inteira (rollback) e o
+        // registro permanece na fila — a limpeza da fila so ocorre com
+        // o processo 100% concluido (regra 2026-12-11).
         rarg_natureza($pdo, $ent);
         $pdf = af_pdf($tempId);
         if ($pdf !== null && $pdf !== '') {
-            // transacao propria: header + item + link no doc sao atomicos
-            // (nao sobra Documentos_Digitalizados orfao se o item falhar).
             // hex literal embutido: pdo_odbc amarraria '0x..' como
             // nvarchar e nvarchar->image e conversao proibida.
-            $pdo->beginTransaction();
             $docDig = rarg_seq($pdo, 'DOCUMENTOSDIGITALIZADOS');
             rarg_insert($pdo, 'Documentos_Digitalizados', [
                 'DocDig_Numero' => $docDig,
@@ -986,18 +979,20 @@ function rarg_incluir(int $tempId): array
                     "{$tipo} {$c['docnum']}", $hoje, $usuarioAud]);
             $pdo->prepare('UPDATE Documento_de_Entrada SET DocDig_Numero = ?
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
-            $pdo->commit();
         }
         rarg_insert($pdo, 'Auditoria_LogEventos', [
             'AuditObj_ID' => 'DOCUMENTO_DE_ENTRADA',
             'AuditLog_Operacao' => 'INCLUSAO',
             'AuditLog_Descricao' => "AR {$arNum} / Doc {$ent} incluído via NexoGI (AR_Temp {$tempId}) por {$usuario}",
         ]);
+
+        $pdo->commit();
     } catch (Throwable $e) {
-        $avisos[] = 'Gravado, mas etapa pós-commit falhou: ' . $e->getMessage();
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        return ['ok' => false, 'erro' => 'Falha na gravação: ' . $e->getMessage()];
     }
 
-    // tira o registro da fila (AR incluido de verdade)
+    // 100% gravado — so agora o registro sai da fila
     af_excluir($tempId);
 
     return ['ok' => true, 'ar' => $arNum, 'ar_cen' => $arCenNum,
