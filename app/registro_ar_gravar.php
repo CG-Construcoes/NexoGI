@@ -116,13 +116,31 @@ function rarg_proc_ok(PDO $pdo, string $proc): bool
     return $ok[$k];
 }
 
-/** INSERT generico a partir de mapa coluna=>valor. */
+/** INSERT generico a partir de mapa coluna=>valor. Em erro de
+ *  truncamento, re-lanca identificando a(s) coluna(s) excedida(s). */
 function rarg_insert(PDO $pdo, string $tabela, array $map): void
 {
     $cols = implode(',', array_keys($map));
     $ph = implode(',', array_fill(0, count($map), '?'));
-    $pdo->prepare("INSERT INTO {$tabela} ({$cols}) VALUES ({$ph})")
-        ->execute(array_values($map));
+    try {
+        $pdo->prepare("INSERT INTO {$tabela} ({$cols}) VALUES ({$ph})")
+            ->execute(array_values($map));
+    } catch (Throwable $t) {
+        if (!str_contains($t->getMessage(), 'truncated')) { throw $t; }
+        $lim = $pdo->query("SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH
+            FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '"
+            . addslashes($tabela) . "'")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $est = [];
+        foreach ($map as $c => $v) {
+            $m = (int) ($lim[$c] ?? -1);
+            if ($m > 0 && is_string($v) && strlen($v) > $m) {
+                $est[] = "$c (" . strlen($v) . " > $m)";
+            }
+        }
+        throw new RuntimeException("$tabela: " . ($est
+            ? 'campo(s) excedido(s): ' . implode(', ', $est)
+            : 'dado excedeu o tamanho de coluna'), 0, $t);
+    }
 }
 
 /** Ultima classificacao usada para o insumo (fallback do assunto). */
@@ -773,6 +791,8 @@ function rarg_incluir(int $tempId): array
     $creUf = $cr[0]['UF_Sigla'] ?? null;
 
     $usuario = (string) ($_SESSION['usuario'] ?? 'nexogi');
+    $usuarioAud = substr((string) ($_SESSION['nome'] ?? '')
+        ?: (string) strtok($usuario, '@') ?: 'nexogi', 0, 24);
     $hoje = date('Y-m-d H:i:s');
     $valor = (float) $imp['Valor_NF'];
     $docData = substr((string) $imp['Doc_Data'], 0, 10) . ' 00:00:00';
@@ -792,7 +812,7 @@ function rarg_incluir(int $tempId): array
         // Nop_Cod = codigo de natureza do Msoft (char(5)) — o NatOp do
         // XML e texto livre e nao serve; default como no trace.
         'nop' => rarg_nop_padrao($pdo, $tipo),
-        'usuario' => $usuario,
+        'usuario' => $usuarioAud,
         'chave' => trim((string) $imp['NF_Chave']) ?: null,
         'emit_nome' => trim((string) $imp['Emit_Nome']),
         'cnpj_adq' => trim((string) $imp['Dest_Doc']) ?: null,
@@ -826,7 +846,7 @@ function rarg_incluir(int $tempId): array
             'AR_CentroNumero' => $arCenNum, 'AR_Observacao' => null,
             'Ent_Tipo' => 'SM', 'AR_COM_PEDIDO' => 'S',
             'ar_concluido' => 'S', 'data_conclusao_ar' => $hoje,
-            'usuario_conclusao_ar' => $usuario, 'Obra_Numero' => $c['obra'],
+            'usuario_conclusao_ar' => $usuarioAud, 'Obra_Numero' => $c['obra'],
         ]);
         $c['ar'] = $arNum;
 
@@ -957,7 +977,7 @@ function rarg_incluir(int $tempId): array
                  DocDigItem_Descricao, Audit_Insert_Date, Audit_Insert_UserName)
                 VALUES (?, ?, CONVERT(image, ?, 1), ?, ?, ?, ?, ?)')
                 ->execute([$docDig, 1, '0x' . bin2hex($pdf), 'PDF', 'S',
-                    "{$tipo} {$c['docnum']}", $hoje, $usuario]);
+                    "{$tipo} {$c['docnum']}", $hoje, $usuarioAud]);
             $pdo->prepare('UPDATE Documento_de_Entrada SET DocDig_Numero = ?
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
         }
