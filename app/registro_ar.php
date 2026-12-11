@@ -186,7 +186,14 @@ function rar_consultar(string $base, int $id): ?array
         d.Ent_ValorIPI, d.Ent_DescontoProduto, d.Ent_ValorAcrescimos, d.Ent_ValorDescontos,
         d.Ent_ValorINSS, d.Ent_ValorISS, d.Ent_ValorIRRF, d.Ent_ValorPIS,
         d.Ent_ValorCOFINS, d.Ent_ValorCSSL, d.Audit_Insert_UserName, d.Audit_Insert_Date,
-        d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao
+        d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao,
+        d.DocDig_Numero,
+        CASE WHEN d.Ent_XML IS NULL THEN 0 ELSE 1 END temXml,
+        (SELECT COUNT(*) FROM dbo.Documentos_Digitalizados_Item di
+            WHERE di.DocDig_Numero = d.DocDig_Numero
+              AND di.DocDigItem_Descricao LIKE \'BOLETO%\') qtdBol,
+        (SELECT COUNT(*) FROM dbo.Documentos_Digitalizados_Item di
+            WHERE di.DocDig_Numero = d.DocDig_Numero) qtdAnx
         FROM dbo.Documento_de_Entrada d WHERE d.AR_Numero = ?
         ORDER BY d.Ent_Item, d.Ent_Numero', [$id], $db);
     $itens = query('SELECT i.Ent_Numero, i.EntItem_Numero, i.EntItem_Item,
@@ -208,7 +215,18 @@ function rar_consultar(string $base, int $id): ?array
         JOIN dbo.Documento_de_Entrada d ON d.Ent_Numero = t.Ent_Numero
         LEFT JOIN dbo.Especie_de_Titulos_Apagar e ON e.EspTit_Cod = t.EspTit_Cod
         WHERE d.AR_Numero = ? ORDER BY t.Ent_Numero, t.TitaPag_ParNumero, t.TitaPag_SParNumero', [$id], $db);
-    return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens, 'parcelas' => $parcelas];
+    $anexos = [];
+    foreach ($docs as $doc) {
+        if (empty($doc['DocDig_Numero'])) { continue; }
+        $anexos[(int) $doc['Ent_Numero']] = query(
+            'SELECT DocDigItem_Numero, RTRIM(DocDigItem_Classname) cl,
+                RTRIM(DocDigItem_Descricao) ds, DocDigItem_Imagem_Tamanho tm
+             FROM dbo.Documentos_Digitalizados_Item
+             WHERE DocDig_Numero = ? ORDER BY DocDigItem_Numero',
+            [$doc['DocDig_Numero']], $db);
+    }
+    return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens,
+            'parcelas' => $parcelas, 'anexos' => $anexos];
 }
 
 /** Extrai a chave de acesso da NF-e (44 digitos) de um texto de DANFE.

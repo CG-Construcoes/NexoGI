@@ -25,7 +25,7 @@ function af_salvar(string $base, string $centroCod, string $centroNome,
  *  corromperia os bytes). */
 function af_blob_salvar(int $id, string $coluna, string $dados): void
 {
-    if (!in_array($coluna, ['NF_Pdf', 'NF_Xml'], true)) {
+    if (!in_array($coluna, ['NF_Pdf', 'NF_Xml', 'NF_Bol'], true)) {
         throw new InvalidArgumentException('[AR-111] Coluna inválida.');
     }
     execute("UPDATE msoft.AR_Temp SET {$coluna}
@@ -170,7 +170,7 @@ function af_nf_duplicada(string $chave): ?array
 function af_get(int $id): ?array
 {
     $r = query('SELECT AR_Temp_Id, Base, Centro_Cod, Centro_Nome,
-            Pedido_CentroNumero, NF_Chave, NF_Xml, Campos, Usuario,
+            Pedido_CentroNumero, NF_Chave, NF_Xml, NF_Bol, Campos, Usuario,
             CONVERT(varchar(19), CriadoEm, 120) CriadoEm,
             CONVERT(varchar(19), ImportadoEm, 120) ImportadoEm, QtdDiv,
             ErroImp, PedAutObs,
@@ -183,6 +183,7 @@ function af_get(int $id): ?array
     if (!$r) { return null; }
     $r = $r[0];
     $r['NF_Xml'] = $r['NF_Xml'] === null ? null : af_blob_str($r['NF_Xml']);
+    $r['NF_Bol'] = $r['NF_Bol'] === null ? null : af_blob_str($r['NF_Bol']);
     return $r;
 }
 
@@ -327,20 +328,15 @@ function af_processar(int $id): ?string
         $z->extractTo($dir);
         $z->close();
         @unlink($zp);
+        // NF: fotos pag* + pdf anexado -> NF_Pdf
         $imgs = glob($dir . DIRECTORY_SEPARATOR . 'pag*') ?: [];
         sort($imgs);
-        $bols = glob($dir . DIRECTORY_SEPARATOR . 'bol*') ?: [];
-        sort($bols);
-        $imgs = array_merge($imgs, $bols);
         $pags = [];
         if ($imgs) {
             $t = af_fotos_pdf($imgs);
             if ($t !== '') { $pags[] = $t; }
         }
         foreach (glob($dir . DIRECTORY_SEPARATOR . 'anexo*.pdf') ?: [] as $a) {
-            $pags[] = $a;
-        }
-        foreach (glob($dir . DIRECTORY_SEPARATOR . 'boleto*.pdf') ?: [] as $a) {
             $pags[] = $a;
         }
         if ($pags) {
@@ -352,6 +348,27 @@ function af_processar(int $id): ?string
                 $dados = $pdf;
             }
         }
+        // Boletos: fotos bol* + pdf de boleto -> NF_Bol (item separado
+        // na digitalizacao, como o ERP: 1 DocDigItem por anexo)
+        $bols = glob($dir . DIRECTORY_SEPARATOR . 'bol*') ?: [];
+        sort($bols);
+        $bpags = [];
+        if ($bols) {
+            $t = af_fotos_pdf($bols);
+            if ($t !== '') { $bpags[] = $t; }
+        }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'boleto*.pdf') ?: [] as $a) {
+            $bpags[] = $a;
+        }
+        if ($bpags) {
+            $bpdf = count($bpags) === 1
+                ? (string) file_get_contents($bpags[0])
+                : af_pdfunite($bpags);
+            if ($bpdf !== '') {
+                af_blob_salvar($id, 'NF_Bol', $bpdf);
+            }
+        }
+        foreach ($bpags as $p) { @unlink($p); }
         // sem chave ainda: OCR so do close-up (chave.jpg) — barato,
         // nao precisa OCR das paginas (o pdf agora e so imagem)
         if ($chave === null) {

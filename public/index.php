@@ -13,6 +13,7 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $ROTAS_TELA = [
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
+    'ar-doc-arquivo' => 'registro-ar',
     'ar-digital' => 'registrar-nf',
     'registrar-nf' => 'registrar-nf',
     'ar-foto' => 'registrar-nf',
@@ -1556,6 +1557,65 @@ switch ($rota) {
             'base' => $base, 'f' => $f, 'lista' => $lista, 'ar' => $ar,
             'erro' => $erro, 'descFiltro' => $descFiltro]);
         break;
+
+    case 'ar-doc-arquivo':
+        exigir_login();
+        rar_beta_gate();
+        // Serve anexos do documento do AR: tipo=xml -> Ent_XML;
+        // tipo=dig -> DocDigItem_Imagem (PDF/imagem digitalizada).
+        try {
+            $banco = rar_banco((string) ($_GET['base'] ?? ''));
+            $ent = (int) ($_GET['ent'] ?? 0);
+            $tipo = (string) ($_GET['tipo'] ?? '');
+            if ($ent <= 0 || !in_array($tipo, ['xml', 'dig'], true)) {
+                throw new InvalidArgumentException('[AR-403] ParÃ¢metros invÃ¡lidos.');
+            }
+            $pdo = conexao($banco);
+            if ($tipo === 'xml') {
+                $st = $pdo->prepare('SELECT CONVERT(varchar(max), Ent_XML) x
+                    FROM Documento_de_Entrada WHERE Ent_Numero = ?');
+                $st->execute([$ent]);
+                $xml = (string) $st->fetchColumn();
+                if ($xml === '') {
+                    throw new RuntimeException('[AR-404] Documento sem XML gravado.');
+                }
+                header('Content-Type: application/xml; charset=UTF-8');
+                header('Content-Disposition: inline; filename="doc-' . $ent . '.xml"');
+                echo $xml;
+                exit;
+            }
+            $item = (int) ($_GET['item'] ?? 1);
+            $st = $pdo->prepare('SELECT di.DocDigItem_Imagem,
+                RTRIM(di.DocDigItem_Classname) cl,
+                RTRIM(di.DocDigItem_Descricao) ds
+                FROM Documentos_Digitalizados_Item di
+                JOIN Documento_de_Entrada d ON d.DocDig_Numero = di.DocDig_Numero
+                WHERE d.Ent_Numero = ? AND di.DocDigItem_Numero = ?');
+            $st->execute([$ent, $item]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row || $row['DocDigItem_Imagem'] === null) {
+                throw new RuntimeException('[AR-405] Anexo nÃ£o encontrado.');
+            }
+            $bin = $row['DocDigItem_Imagem'];
+            $mime = 'application/pdf';
+            if (substr_compare($bin, 'PK', 0, 2) === 0) {
+                $mime = 'application/zip';
+            } elseif (substr_compare($bin, "ÿØ", 0, 2) === 0) {
+                $mime = 'image/jpeg';
+            } elseif (substr_compare($bin, "‰PNG", 0, 4) === 0) {
+                $mime = 'image/png';
+            }
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: inline; filename="'
+                . ($row['ds'] !== '' ? preg_replace('/[^\w.-]+/', '-', $row['ds']) : 'anexo')
+                . '.' . ($mime === 'application/pdf' ? 'pdf' : 'bin') . '"');
+            echo $bin;
+        } catch (Throwable $t) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $t->getMessage();
+        }
+        exit;
 
     case 'registro-ar-incluir':
         exigir_login();

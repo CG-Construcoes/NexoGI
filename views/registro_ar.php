@@ -45,6 +45,8 @@ $fmt = static fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
 .rar .rar-selected td {background:#dceeff}
 .rar-select {border:0;background:none;color:#175da5;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .rar-tools {display:flex;gap:8px;flex-wrap:wrap;padding:8px;background:#f5f8fb}
+.rar-anex {display:inline-flex;align-items:center;min-width:75px;height:28px;justify-content:center;border:1px solid #397c80;border-radius:6px;background:linear-gradient(180deg,#43939a,#397c80);color:#fff;font-size:12px;font-weight:600;text-decoration:none;padding:0 14px;box-sizing:border-box}
+.rar-anex[disabled] {opacity:.45;cursor:default;pointer-events:none}
 .rar button:disabled {opacity:.45;cursor:not-allowed}
 .rar-note {font-size:12px;color:#64748b;margin:0}
 .rar [hidden] {display:none!important}
@@ -130,6 +132,17 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <footer class="rar-footer">
 <?php if ($cab && trim((string) $cab['AR_Observacao']) !== ''): ?><p><strong>Obs. AR:</strong> <?= e($cab['AR_Observacao']) ?></p><?php endif; ?>
 <?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>Criado por: <?= e($doc['Audit_Insert_UserName']) ?> — <?= e(data_br((string) $doc['Audit_Insert_Date'], true)) ?> | Última alteração: <?= e($doc['Audit_UserName']) ?> — <?= e(data_br((string) $doc['Audit_LastChange'], true)) ?></p><?php endforeach; ?>
+<?php $anexos = $ar['anexos'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero'];
+    $lst = $anexos[$n] ?? []; ?>
+<div class="rar-tools" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>
+<?php if (!empty($doc['temXml'])): ?><a class="rar-anex" target="_blank" href="<?= e(url('ar-doc-arquivo', ['base' => $base, 'ent' => $n, 'tipo' => 'xml'])) ?>">XML</a><?php endif; ?>
+<?php foreach ($lst as $anx): $lbl = trim((string) $anx['ds']);
+    $rot = str_starts_with(strtoupper($lbl), 'BOLETO') ? 'Boleto' : 'Nota Fiscal';
+    if ($lbl !== '' && $rot === 'Nota Fiscal' && count($lst) > 1) { $rot = $lbl; }
+    ?><a class="rar-anex" target="_blank" title="<?= e($lbl) ?>" href="<?= e(url('ar-doc-arquivo', ['base' => $base, 'ent' => $n, 'tipo' => 'dig', 'item' => $anx['DocDigItem_Numero']])) ?>"><?= e($rot) ?></a><?php endforeach; ?>
+<?php if (empty($doc['temXml']) && !$lst): ?><span class="rar-note">Sem anexos digitalizados neste documento.</span><?php endif; ?>
+</div>
+<?php endforeach; ?>
 <div class="rar-tools" style="margin-top:10px"><?php foreach (['Parcelas','Pedido','Medições','Solicitação','Obs. AR','Qualidade','Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
 <div class="rar-confirm"><button type="button" disabled>Confirmar</button><button type="button" disabled>Cancelar</button></div>
 </footer>

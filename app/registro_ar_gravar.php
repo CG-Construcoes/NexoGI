@@ -421,7 +421,7 @@ function rarg_doc_map(array $c): array
         // chave so em NF-e (trace: NFS-e deixa Sped_CHV_NFE NULL);
         // CHV_NFE_CV = ultimos 10 digitos da chave
         'Sped_CHV_NFE' => $c['tipo'] === 'NF-e' ? ($c['chave'] ?? null) : null,
-        'Ent_XML' => null,
+        'Ent_XML' => $c['xml'] ?? null,
         'CHV_NFE_CV' => $c['tipo'] === 'NF-e' && $c['chave']
             ? substr($c['chave'], -10) : '',
         'Sefaz_CNPJ' => null, 'EntAval_Versao' => '',
@@ -435,7 +435,8 @@ function rarg_doc_map(array $c): array
         'Imp_Xml_Itens_Automatica' => null, 'Ent_RendimentoPF' => null,
         'Ent_DeducaoIRRF' => 0, 'DCTF_Tributo' => null,
         'DCTF_Codigo_de_Receita' => null, 'Ent_ValorRetAntMes' => 0,
-        'importacao_xml' => null, 'imp_xml_sem_certificado' => null,
+        'importacao_xml' => ($c['xml'] ?? null) !== null ? 1 : 0,
+        'imp_xml_sem_certificado' => ($c['xml_fonte'] ?? '') === 'meudanfe' ? 1 : 0,
         'UFPrestacao' => $c['uf_prest'] ?? null,
         'MunicipioPrestacao' => $c['mun_prest'] ?? null,
         'CodigoLocalPrestacao' => $c['cod_local_prest'] ?? null,
@@ -814,6 +815,8 @@ function rarg_incluir(int $tempId): array
         'nop' => rarg_nop_padrao($pdo, $tipo),
         'usuario' => $usuarioAud,
         'chave' => trim((string) $imp['NF_Chave']) ?: null,
+        'xml' => (string) ($reg['NF_Xml'] ?? '') !== '' ? $reg['NF_Xml'] : null,
+        'xml_fonte' => $imp['XmlFonte'] ?? '',
         'emit_nome' => trim((string) $imp['Emit_Nome']),
         'cnpj_adq' => trim((string) $imp['Dest_Doc']) ?: null,
         'cre_mun' => $creMun, 'cre_uf' => $creUf,
@@ -975,11 +978,28 @@ function rarg_incluir(int $tempId): array
             $pdo->prepare("INSERT INTO Documentos_Digitalizados_Item
                 (DocDig_Numero, DocDigItem_Numero, DocDigItem_Imagem,
                  DocDigItem_Classname, DocDigItem_Destaque,
-                 DocDigItem_Descricao, Audit_Insert_Date, Audit_Insert_UserName)
+                 DocDigItem_Descricao, DocDigItem_Imagem_Nome,
+                 DocDigItem_Imagem_Tamanho,
+                 Audit_Insert_Date, Audit_Insert_UserName)
                 VALUES (?, ?, 0x" . bin2hex($pdf)
-                . ", ?, ?, ?, ?, ?)")
+                . ", ?, ?, ?, ?, ?, ?, ?)")
                 ->execute([$docDig, 1, 'PDF', 'S',
-                    "{$tipo} {$c['docnum']}", $hoje, $usuarioAud]);
+                    "{$tipo} {$c['docnum']}", "nf-{$c['docnum']}.pdf",
+                    strlen($pdf), $hoje, $usuarioAud]);
+            $bol = (string) ($reg['NF_Bol'] ?? '');
+            if ($bol !== '') {
+                $pdo->prepare("INSERT INTO Documentos_Digitalizados_Item
+                    (DocDig_Numero, DocDigItem_Numero, DocDigItem_Imagem,
+                     DocDigItem_Classname, DocDigItem_Destaque,
+                     DocDigItem_Descricao, DocDigItem_Imagem_Nome,
+                     DocDigItem_Imagem_Tamanho,
+                     Audit_Insert_Date, Audit_Insert_UserName)
+                    VALUES (?, ?, 0x" . bin2hex($bol)
+                    . ", ?, ?, ?, ?, ?, ?, ?)")
+                    ->execute([$docDig, 2, 'PDF', 'S',
+                        "BOLETO {$c['docnum']}", "boleto-{$c['docnum']}.pdf",
+                        strlen($bol), $hoje, $usuarioAud]);
+            }
             $pdo->prepare('UPDATE Documento_de_Entrada SET DocDig_Numero = ?
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
         }
