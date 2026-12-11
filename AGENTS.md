@@ -1211,6 +1211,18 @@ quando `$sec['id'] === 'despesas'`.
   (ambGer=2); notas de emissor municipal (ambGer=1) nao tem id DPS.
 - `scripts/criar_ar_imp.sql` JA RODADO no CGGestao (o login do app
   tem DDL no CGGestao — so nao tem nas bases ERP).
+- **Anexos por documento (2026-12-16)**: `msoft.AR_Temp.NF_Bol`
+  (varbinary(max), criada via ALTER — login do app tem DDL no
+  CGGestao). `af_processar` separa entradas bol*/boleto*.pdf do ZIP
+  em NF_Bol (pdfunite proprio); NF_Pdf fica so c/ a NF. `rarg_incluir`
+  grava `Ent_XML` (coluna text — bind `?` funciona) + flags
+  `importacao_xml`/`imp_xml_sem_certificado` e insere o boleto como
+  DocDigItem proprio (Numero=2, Descricao 'BOLETO ...'). Consulta
+  `registro-ar`: rota `ar-doc-arquivo` (tipo=xml -> Ent_XML como
+  application/xml; tipo=dig&item=N -> DocDigItem_Imagem, mime por
+  magic bytes PDF/ZIP/JPEG/PNG) + botoes XML/Nota Fiscal/Boleto por
+  documento no footer (data-rar-panel troca c/ a selecao). Docs
+  gravados antes desta versao tem Ent_XML NULL (botao some).
 - **PENDENTE**: NF-e (44) ainda nao validada ponta a ponta com nota
   <90 dias (distDFeInt ~90 dias).
 - **Gravacao real da AR**: usuario vai passar o trace de INSERT/UPDATE/
