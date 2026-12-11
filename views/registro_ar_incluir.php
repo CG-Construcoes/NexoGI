@@ -858,6 +858,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
         document.getElementById('rari-cmp-titulo').textContent =
             'Pedido ' + ped + ' × Nota Fiscal (' + (j.cab.Fornecedor || '') + ')';
         renderCmp();
+        atualizarConfirmar();
         cmpDlg.showModal();
     }
     // alinhamento por numero de item: cada linha da NF tem 'pedIx' editavel;
@@ -1113,6 +1114,7 @@ document.getElementById('rari-no').addEventListener('click', function () {
         if (aplicarLimitePedido()) { renderItens(); }
         renderDivergencias();
         sincronizarItens();
+        atualizarConfirmar();
     });
     // ---- Divergencias Pedido x NF: grid fixo abaixo dos itens ----
     var pedAtual = '';
