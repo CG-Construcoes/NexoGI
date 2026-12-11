@@ -960,6 +960,9 @@ function rarg_incluir(int $tempId): array
         // registro permanece na fila — a limpeza da fila so ocorre com
         // o processo 100% concluido (regra 2026-12-11).
         rarg_natureza($pdo, $ent);
+        // garante PDF real: se a chave veio do app, af_processar nunca
+        // rodou e NF_Pdf ainda e o ZIP das fotos — converte agora.
+        if (af_pdf($tempId) !== null) { af_processar($tempId); }
         $pdf = af_pdf($tempId);
         if ($pdf !== null && $pdf !== '') {
             // hex literal embutido: pdo_odbc amarraria '0x..' como
