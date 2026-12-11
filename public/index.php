@@ -1786,21 +1786,21 @@ switch ($rota) {
         $ped = trim((string) ($_GET['pedido'] ?? ''));
         if ($ped === '') {
             http_response_code(400);
-            echo json_encode(['ok' => false, 'erro' => 'Informe o número do pedido.']);
+            echo json_encode(['ok' => false, 'erro' => '[AR-101] Informe o número do pedido.']);
             exit;
         }
         $centro = trim((string) ($_GET['centro'] ?? ''));
         if ($centro === '') {
             http_response_code(400);
             echo json_encode(['ok' => false,
-                'erro' => 'Selecione o Centro de Negócio antes de informar o pedido.']);
+                'erro' => '[AR-102] Selecione o Centro de Negócio antes de informar o pedido.']);
             exit;
         }
         try {
             $d = pedido_detalhe($base, $ped, rar_banco($base), $centro);
             if (!$d) {
                 echo json_encode(['ok' => false,
-                    'erro' => 'Pedido não encontrado para este Centro de Negócio nesta base.'],
+                    'erro' => '[AR-103] Pedido não encontrado para este Centro de Negócio nesta base.'],
                     JSON_INVALID_UTF8_SUBSTITUTE);
                 exit;
             }
@@ -1831,7 +1831,7 @@ switch ($rota) {
                 $cprod = trim((string) ($b['cprod'] ?? ''));
                 $insumo = trim((string) ($b['insumo'] ?? ''));
                 if ($base === '' || $cre === '' || $cprod === '' || $insumo === '') {
-                    throw new InvalidArgumentException('Dados incompletos.');
+                    throw new InvalidArgumentException('[AR-104] Dados incompletos.');
                 }
                 ia_salvar($base, $cre, $cprod,
                     (string) ($b['xprod'] ?? ''), $insumo,
@@ -1892,7 +1892,7 @@ switch ($rota) {
             $f = ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
                 ? $_FILES['foto']['tmp_name'] : null;
             if ($f === null) {
-                throw new InvalidArgumentException('Foto não enviada.');
+                throw new InvalidArgumentException('[AR-105] Foto não enviada.');
             }
             $chave = af_chave_da_foto($f);
             echo json_encode(['ok' => $chave !== null, 'chave' => $chave],
@@ -1919,11 +1919,11 @@ switch ($rota) {
             $pedido = (int) ($_POST['pedido'] ?? 0);
             if ($base === '' || $centro === '' || $pedido <= 0) {
                 throw new InvalidArgumentException(
-                    'Informe base, centro de custo e número do pedido.');
+                    '[AR-106] Informe base, centro de custo e número do pedido.');
             }
             if (!usuario_centro_ok($base, $centro)) {
                 throw new InvalidArgumentException(
-                    'Seu usuário não tem acesso a este centro de custo.');
+                    '[AR-107] Seu usuário não tem acesso a este centro de custo.');
             }
             // Envio leve: fotos (+pdf anexado) vao num ZIP para NF_Pdf;
             // PDF pesquisavel e chave sao gerados depois, no "Carregar"
@@ -1959,7 +1959,7 @@ switch ($rota) {
             }
             if (!$imgs && !$pdfAnexo && $xml === '') {
                 throw new InvalidArgumentException(
-                    'Anexe ao menos uma foto ou PDF da nota.');
+                    '[AR-108] Anexe ao menos uma foto ou PDF da nota.');
             }
             $blob = '';
             // foto dedicada da chave: o celular tenta o codigo de barras
@@ -2067,7 +2067,7 @@ switch ($rota) {
         $r = af_get((int) ($_GET['id'] ?? 0));
         if (!$r) {
             http_response_code(404);
-            echo json_encode(['ok' => false, 'erro' => 'Registro não encontrado.']);
+            echo json_encode(['ok' => false, 'erro' => '[AR-201] Registro não encontrado.']);
             exit;
         }
         echo json_encode(['ok' => true, 'reg' => $r],
@@ -2084,7 +2084,7 @@ switch ($rota) {
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-202] Registro inválido.');
             }
             echo json_encode(['ok' => true, 'chave' => af_processar($id)],
                 JSON_INVALID_UTF8_SUBSTITUTE);
@@ -2106,7 +2106,7 @@ switch ($rota) {
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-203] Registro inválido.');
             }
             $r = af_importar($id, true);
             if (!$r['ok']) {
@@ -2133,15 +2133,15 @@ switch ($rota) {
         try {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-204] Registro inválido.');
             }
             if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE)
                     !== UPLOAD_ERR_OK) {
-                throw new InvalidArgumentException('Envie o arquivo XML.');
+                throw new InvalidArgumentException('[AR-301] Envie o arquivo XML.');
             }
             $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
             if (!str_contains($xml, '<')) {
-                throw new InvalidArgumentException('Arquivo não é XML.');
+                throw new InvalidArgumentException('[AR-302] Arquivo não é XML.');
             }
             af_xml_atualizar($id, $xml);
             $r = af_importar($id, true);
@@ -2168,11 +2168,11 @@ switch ($rota) {
             $id = (int) ($_POST['id'] ?? 0);
             $dig = preg_replace('/\D/', '', (string) ($_POST['chave'] ?? ''));
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-205] Registro inválido.');
             }
             if (!ar_chave_valida($dig)) {
                 throw new InvalidArgumentException(
-                    'Chave inválida (mês/modelo/dígito não conferem).');
+                    '[AR-303] Chave inválida (mês/modelo/dígito não conferem).');
             }
             execute('UPDATE msoft.AR_Temp SET NF_Chave = ?, ErroImp = NULL
                 WHERE AR_Temp_Id = ?', [$dig, $id]);
@@ -2200,7 +2200,7 @@ switch ($rota) {
         if (!$reg) {
             http_response_code(404);
             echo json_encode(['ok' => false,
-                'erro' => 'Registro não encontrado.']);
+                'erro' => '[AR-206] Registro não encontrado.']);
             exit;
         }
         // pedido autorizado depois da importacao? limpa a obs —
@@ -2231,17 +2231,17 @@ switch ($rota) {
         try {
             if (!csrf_valido()) {
                 throw new InvalidArgumentException(
-                    'Sessão expirada — recarregue a tela e tente novamente.');
+                    '[SEG-001] Sessão expirada — recarregue a tela e tente novamente.');
             }
             $id = (int) ($_POST['id'] ?? 0);
             $itens = json_decode((string) ($_POST['itens'] ?? '[]'), true);
             if ($id <= 0 || !is_array($itens)) {
-                throw new InvalidArgumentException('Dados inválidos.');
+                throw new InvalidArgumentException('[AR-207] Dados inválidos.');
             }
             $imp = af_imp_get($id);
             if (!$imp) {
                 throw new InvalidArgumentException(
-                    'Importe o XML antes de ajustar os itens.');
+                    '[AR-304] Importe o XML antes de ajustar os itens.');
             }
             $impId = (int) $imp['AR_Imp_Id'];
             $seqs = [];
@@ -2281,11 +2281,11 @@ switch ($rota) {
         try {
             if (!csrf_valido()) {
                 throw new InvalidArgumentException(
-                    'Sessão expirada — recarregue a tela e tente novamente.');
+                    '[SEG-001] Sessão expirada — recarregue a tela e tente novamente.');
             }
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-501] Registro inválido.');
             }
             $r = rarg_incluir($id);
             if (!$r['ok']) {
@@ -2312,7 +2312,7 @@ switch ($rota) {
             $centro = trim((string) ($_POST['centro'] ?? ''));
             $pedido = (int) ($_POST['pedido'] ?? 0);
             if ($base === '' || $centro === '' || $pedido <= 0) {
-                throw new InvalidArgumentException('Dados incompletos.');
+                throw new InvalidArgumentException('[AR-109] Dados incompletos.');
             }
             echo json_encode(['ok' => true,
                 'removidos' => af_limpar($base, $centro, $pedido)],
@@ -2333,7 +2333,7 @@ switch ($rota) {
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-208] Registro inválido.');
             }
             echo json_encode(['ok' => true,
                 'removidos' => af_excluir($id)],
@@ -2385,7 +2385,7 @@ switch ($rota) {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             $xml = (string) file_get_contents('php://input');
             if ($id <= 0 || $xml === '') {
-                throw new InvalidArgumentException('Dados incompletos.');
+                throw new InvalidArgumentException('[AR-110] Dados incompletos.');
             }
             echo json_encode(['ok' => true,
                 'chave' => af_xml_atualizar($id, $xml)],

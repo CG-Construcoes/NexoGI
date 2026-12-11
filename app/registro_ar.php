@@ -43,7 +43,7 @@ function rar_beta_gate(): void
 function rar_banco(string $base): string
 {
     if (!in_array($base, ['CONV', 'MGA'], true)) {
-        throw new InvalidArgumentException('Selecione a base de origem do registro.');
+        throw new InvalidArgumentException('[AR-401] Selecione a base de origem do registro.');
     }
     // Enquanto o AR esta em desenvolvimento/beta, SEMPRE usa as bases de
     // treino — independente do ambiente (mesmo quando o sistema aponta
@@ -90,7 +90,7 @@ function rar_opcoes_base(string $base, string $tipo, string $termo): array
             FROM dbo.Credor WHERE Cre_Cod LIKE ? OR Cre_RazSoc LIKE ?
             ORDER BY Cre_RazSoc, Cre_Cod', $par, $db);
     }
-    throw new InvalidArgumentException('Consulta inválida.');
+    throw new InvalidArgumentException('[AR-402] Consulta inválida.');
 }
 
 /** Resolve a descricao (nome) dos codigos digitados nos filtros, para

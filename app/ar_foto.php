@@ -26,7 +26,7 @@ function af_salvar(string $base, string $centroCod, string $centroNome,
 function af_blob_salvar(int $id, string $coluna, string $dados): void
 {
     if (!in_array($coluna, ['NF_Pdf', 'NF_Xml'], true)) {
-        throw new InvalidArgumentException('Coluna inválida.');
+        throw new InvalidArgumentException('[AR-111] Coluna inválida.');
     }
     execute("UPDATE msoft.AR_Temp SET {$coluna}
         = CONVERT(varbinary(max), ?, 1) WHERE AR_Temp_Id = ?",
@@ -224,7 +224,7 @@ function af_fotos_zip(array $imgs, ?string $pdfAnexo,
     $zip = tempnam(sys_get_temp_dir(), 'nfzip_');
     $z = new ZipArchive();
     if ($z->open($zip, ZipArchive::OVERWRITE) !== true) {
-        throw new RuntimeException('Falha ao montar o pacote de imagens.');
+        throw new RuntimeException('[AR-305] Falha ao montar o pacote de imagens.');
     }
     if ($chaveFoto !== null) {
         $z->addFile($chaveFoto, 'chave.jpg');
@@ -312,7 +312,7 @@ function af_processar(int $id): ?string
 {
     $r = query('SELECT NF_Chave, NF_Pdf FROM msoft.AR_Temp
         WHERE AR_Temp_Id = ?', [$id]);
-    if (!$r) { throw new RuntimeException('Registro não encontrado.'); }
+    if (!$r) { throw new RuntimeException('[AR-209] Registro não encontrado.'); }
     $chave = $r[0]['NF_Chave'];
     if ($r[0]['NF_Pdf'] === null) { return $chave; }
     $dados = af_blob_str($r[0]['NF_Pdf']);
@@ -402,7 +402,7 @@ function af_importar(int $id, bool $forcar = false): array
     $reg = af_get($id);
     if (!$reg) {
         return ['ok' => false, 'etapa' => 'registro',
-                'erro' => 'Registro não encontrado.'];
+                'erro' => '[AR-210] Registro não encontrado.'];
     }
     $erroAnt = trim((string) ($reg['ErroImp'] ?? ''));
     if ($erroAnt !== '') {
@@ -439,8 +439,8 @@ function af_importar(int $id, bool $forcar = false): array
         execute('UPDATE msoft.AR_Temp SET ImportadoEm = NULL, QtdDiv = NULL
             WHERE AR_Temp_Id = ?', [$id]);
         return $falha('chave', $chave === ''
-            ? 'Chave não identificada.'
-            : 'Chave inválida (mês/modelo/dígito não conferem) — recapture '
+            ? '[AR-308] Chave não identificada.'
+            : '[AR-303] Chave inválida (mês/modelo/dígito não conferem) — recapture '
                 . 'a foto da chave.');
     }
     // 2) baixa o XML se ainda nao existir (anexado manualmente conta)
@@ -460,9 +460,9 @@ function af_importar(int $id, bool $forcar = false): array
             }
         }
         if (!$r['xml']) {
-            $erro = $r['msg'] !== '' ? $r['msg'] : 'XML não localizado.';
+            $erro = $r['msg'] !== '' ? '[AR-312] ' . $r['msg'] : '[AR-309] XML não localizado.';
             if (preg_match('/fora de prazo|632/i', $erro)) {
-                $erro = 'A nota fiscal está fora do prazo de consulta '
+                $erro = '[AR-310] A nota fiscal está fora do prazo de consulta '
                     . 'online.';
             }
             return $falha('xml', $erro . $msgMd, $chave);
@@ -474,7 +474,7 @@ function af_importar(int $id, bool $forcar = false): array
     try {
         $imp = af_xml_parse($xml);
     } catch (Throwable $t) {
-        return $falha('xml', 'XML inválido: ' . $t->getMessage(), $chave);
+        return $falha('xml', '[AR-311] XML inválido: ' . $t->getMessage(), $chave);
     }
     // 4) divergencias Pedido x NF (mesma regra do comparador da tela)
     $div = af_divergencias($reg['Base'], $reg['Centro_Cod'],
@@ -560,7 +560,7 @@ function af_xml_parse(string $xml): array
     $doc = new DOMDocument();
     if (!$doc->loadXML($xml)) {
         libxml_use_internal_errors($prev);
-        throw new RuntimeException('não é um XML válido');
+        throw new RuntimeException('[AR-306] não é um XML válido');
     }
     libxml_use_internal_errors($prev);
     $xp = new DOMXPath($doc);
@@ -635,7 +635,7 @@ function af_xml_parse(string $xml): array
     $nfse = $one('//*[local-name()="infNFSe"]')
         ?: $one('//*[local-name()="NFSe"]');
     if (!$nfse) {
-        throw new RuntimeException('tag infNFe/infNFSe não encontrada');
+        throw new RuntimeException('[AR-307] tag infNFe/infNFSe não encontrada');
     }
     $cab['chave'] = (string) ($one('//*[local-name()="chNFSe"]')
         ?->textContent ?? '') ?: null;

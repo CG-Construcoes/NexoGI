@@ -63,7 +63,7 @@ function exigir_login_json(): void
         http_response_code(401);
         header('Content-Type: application/json; charset=UTF-8');
         echo json_encode(['ok' => false,
-            'erro' => 'Sessão expirada — entre novamente e reenvie.']);
+            'erro' => '[AUT-001] Sessão expirada — entre novamente e reenvie.']);
         exit;
     }
 }

@@ -137,7 +137,7 @@ function rarg_insert(PDO $pdo, string $tabela, array $map): void
                 $est[] = "$c (" . strlen($v) . " > $m)";
             }
         }
-        throw new RuntimeException("$tabela: " . ($est
+        throw new RuntimeException("[AR-505] $tabela: " . ($est
             ? 'campo(s) excedido(s): ' . implode(', ', $est)
             : 'dado excedeu o tamanho de coluna'), 0, $t);
     }
@@ -719,9 +719,9 @@ function rarg_avaliacao(PDO $pdo, int $ent, string $flag = 'M',
 function rarg_incluir(int $tempId): array
 {
     $reg = af_get($tempId);
-    if (!$reg) { return ['ok' => false, 'erro' => 'Registro da fila não encontrado.']; }
+    if (!$reg) { return ['ok' => false, 'erro' => '[AR-502] Registro da fila não encontrado.']; }
     $imp = af_imp_get($tempId);
-    if (!$imp) { return ['ok' => false, 'erro' => 'Importe o XML antes de incluir.']; }
+    if (!$imp) { return ['ok' => false, 'erro' => '[AR-503] Importe o XML antes de incluir.']; }
 
     // recheca o fechamento no servidor (mesma regra do botao Confirmar):
     // soma itens (prod+ipi-desc) + despesas acessorias = valor da NF, tol 0,09
@@ -731,7 +731,7 @@ function rarg_incluir(int $tempId): array
                - (float) ($ii['Vlr_Desc'] ?? 0);
     }
     if (abs($soma - (float) $imp['Valor_NF']) > 0.09) {
-        return ['ok' => false, 'erro' => 'AR não fecha: soma dos itens ('
+        return ['ok' => false, 'erro' => '[AR-504] AR não fecha: soma dos itens ('
             . number_format($soma, 2, ',', '.')
             . ') não confere com o Valor Doc ('
             . number_format((float) $imp['Valor_NF'], 2, ',', '.') . ').'];
@@ -747,14 +747,14 @@ function rarg_incluir(int $tempId): array
     $fil = substr($centroC, 0, 2);
     $cen = substr($centroC, 2, 4);
     if ($emp === '' || $fil === '' || $cen === '') {
-        return ['ok' => false, 'erro' => 'Centro de custo inválido: ' . $reg['Centro_Cod']];
+        return ['ok' => false, 'erro' => '[AR-506] Centro de custo inválido: ' . $reg['Centro_Cod']];
     }
     $centroCodC = $emp . $fil . $cen;
 
     // pedido (numero por centro) -> cabecalho + itens com refs internas
     $ped = pedido_detalhe($reg['Base'], (string) $reg['Pedido_CentroNumero'],
         $banco, $centroCodC);
-    if (!$ped) { return ['ok' => false, 'erro' => 'Pedido não encontrado na base ' . $banco]; }
+    if (!$ped) { return ['ok' => false, 'erro' => '[AR-507] Pedido não encontrado na base ' . $banco]; }
     // regra da fila: pedido sem autorizacao nao gera AR — marca a
     // observacao e registra na auditoria
     if (empty($ped['cab']['Instrucao_Data'])) {
@@ -763,7 +763,7 @@ function rarg_incluir(int $tempId): array
         execute('UPDATE msoft.AR_Temp SET PedAutObs = ?
             WHERE AR_Temp_Id = ?', [$obs, $tempId]);
         af_auditoria($tempId, $reg, $obs);
-        return ['ok' => false, 'erro' => $obs];
+        return ['ok' => false, 'erro' => '[AR-508] ' . $obs];
     }
     $pedNum = (int) $ped['cab']['Pedido_Numero'];
 
@@ -781,7 +781,7 @@ function rarg_incluir(int $tempId): array
         WHERE pi.Pedido_Numero = ? ORDER BY pi.PedItem_Numero");
     $q->execute([$pedNum]);
     $pedItens = $q->fetchAll(PDO::FETCH_ASSOC);
-    if (!$pedItens) { return ['ok' => false, 'erro' => 'Pedido sem itens.']; }
+    if (!$pedItens) { return ['ok' => false, 'erro' => '[AR-509] Pedido sem itens.']; }
 
     // credor do documento = credor do pedido (NF confere no import)
     $cre = trim((string) $ped['cab']['Cre_Cod']);
@@ -989,7 +989,7 @@ function rarg_incluir(int $tempId): array
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        return ['ok' => false, 'erro' => 'Falha na gravação: ' . $e->getMessage()];
+        return ['ok' => false, 'erro' => '[AR-510] Falha na gravação: ' . $e->getMessage()];
     }
 
     // 100% gravado — so agora o registro sai da fila

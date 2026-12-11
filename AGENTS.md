@@ -84,6 +84,15 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
 - SQL sempre com parametros (`?`); nunca concatenar entrada do usuario
 - Senhas: coluna `msoft.Usuarios.SenhaHashPHP` (`password_hash`). A coluna `SenhaHash` (scrypt) e do Python
 - Depois de mudar codigo: `bash scripts/verificar_sintaxe.sh` e rodar o backup para o Drive
+- **Codigos de erro (2026-12-18)**: toda mensagem de erro retornada ao usuario
+  (throw ou `'erro' =>`) leva prefixo unico e greppavel `[XXX-999]`, ex.:
+  `[AR-201] Registro inválido.` — o codigo viaja dentro da mensagem, entao
+  TODOS os catches/mensagens de tela/app o exibem sem alteracao. Ao criar
+  erro novo, atribuir o proximo codigo livre da faixa do modulo (ver tabela
+  em "Registro de AR — inclusao"). Prefixos: AR- = modulo Registro de AR,
+  AUT- = autenticacao/sessao, SEG- = CSRF/seguranca transversal. Faixas AR:
+  1xx validacao de entrada, 2xx fila/registro, 3xx XML/importacao,
+  4xx consulta, 5xx gravacao.
 
 ## Fluxo Git (2026-10-14)
 - Repositorio local = `H:\Meu Drive\Msoft-PHP` (o git pull/commit/push roda aqui;
@@ -1101,6 +1110,30 @@ quando `$sec['id'] === 'despesas'`.
   podem ser acessadas pelo nosso sistema e SOMENTE nessas 3 bases —
   nunca em dbMGA/dbCONV/dbCONV_INT. spGera*/spProc* sao WITH ENCRYPTION
   (fonte ilegivel via SQL); fontes recebidas ficam em `Procedures/`.
+
+- Codigos de erro do modulo AR (2026-12-18, ver "Convencoes"):
+  AUT-001 sessao expirada (exigir_login_json); SEG-001 CSRF invalido.
+  AR-1xx entrada: 101 pedido ausente, 102 centro ausente, 103 pedido x
+  centro nao encontrado, 104 alias dados incompletos, 105 foto nao
+  enviada, 106 base/centro/pedido ausentes, 107 usuario sem acesso ao
+  centro, 108 sem foto/PDF, 109 limpar dados incompletos, 110 xml-post
+  dados incompletos, 111 coluna invalida (af_blob).
+  AR-2xx fila: 201-206 registro nao encontrado/invalido (temp-reg,
+  converter, importar, xml, chave, imp-reg), 207 itens dados invalidos,
+  208 excluir registro invalido, 209/210 registro nao encontrado
+  (af_foto).
+  AR-3xx XML/import: 301 envie XML, 302 arquivo nao e XML, 303 chave
+  invalida (mes/modelo/DV), 304 importe XML antes de ajustar itens,
+  305 pacote de imagens, 306 nao e XML valido, 307 tag infNFe ausente,
+  308 chave nao identificada, 309 XML nao localizado, 310 NF fora do
+  prazo de consulta online, 311 XML invalido (parse), 312 falha SEFAZ/
+  meudanfe ao baixar o XML (msg dinamica embutida).
+  AR-4xx consulta: 401 base nao selecionada, 402 consulta invalida.
+  AR-5xx gravacao (rarg_incluir): 501 registro invalido, 502 registro
+  da fila nao encontrado, 503 importe XML antes, 504 AR nao fecha,
+  505 campo excede tamanho de coluna (em registro_ar_gravar rarg_insert),
+  506 centro invalido, 507 pedido nao encontrado, 508 pedido nao
+  autorizado, 509 pedido sem itens, 510 falha na gravacao (catch geral).
 
 ### Pendentes AR (retomar daqui)
 - **Registrar N.F. (ex-AR Digital, renomeada 2026-12-05)**: mobile
