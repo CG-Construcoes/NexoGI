@@ -966,20 +966,27 @@ function rarg_incluir(int $tempId): array
         rarg_natureza($pdo, $ent);
         $pdf = af_pdf($tempId);
         if ($pdf !== null && $pdf !== '') {
+            // transacao propria: header + item + link no doc sao atomicos
+            // (nao sobra Documentos_Digitalizados orfao se o item falhar).
+            // hex literal embutido: pdo_odbc amarraria '0x..' como
+            // nvarchar e nvarchar->image e conversao proibida.
+            $pdo->beginTransaction();
             $docDig = rarg_seq($pdo, 'DOCUMENTOSDIGITALIZADOS');
             rarg_insert($pdo, 'Documentos_Digitalizados', [
                 'DocDig_Numero' => $docDig,
                 'DocDig_Entidade_Informacon' => 'DOCUMENTO DE ENTRADA',
             ]);
-            $pdo->prepare('INSERT INTO Documentos_Digitalizados_Item
+            $pdo->prepare("INSERT INTO Documentos_Digitalizados_Item
                 (DocDig_Numero, DocDigItem_Numero, DocDigItem_Imagem,
                  DocDigItem_Classname, DocDigItem_Destaque,
                  DocDigItem_Descricao, Audit_Insert_Date, Audit_Insert_UserName)
-                VALUES (?, ?, CONVERT(image, ?, 1), ?, ?, ?, ?, ?)')
-                ->execute([$docDig, 1, '0x' . bin2hex($pdf), 'PDF', 'S',
+                VALUES (?, ?, 0x" . bin2hex($pdf)
+                . ", ?, ?, ?, ?, ?)")
+                ->execute([$docDig, 1, 'PDF', 'S',
                     "{$tipo} {$c['docnum']}", $hoje, $usuarioAud]);
             $pdo->prepare('UPDATE Documento_de_Entrada SET DocDig_Numero = ?
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
+            $pdo->commit();
         }
         rarg_insert($pdo, 'Auditoria_LogEventos', [
             'AuditObj_ID' => 'DOCUMENTO_DE_ENTRADA',
