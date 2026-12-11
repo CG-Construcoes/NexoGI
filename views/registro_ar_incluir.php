@@ -93,6 +93,11 @@
     color:#172b45;padding:0 2px}
 .cmp-2col .cmp-qtd {width:64px;text-align:right;
     border-color:#b45309;background:#fffbeb}
+.cmp-st {display:flex;align-items:center;gap:8px;padding:7px 10px;
+    border-radius:6px;border:1px solid;font-size:12px;margin:8px 0 4px}
+.cmp-st .cmp-ico {font-size:20px;line-height:1}
+.cmp-st-ok {background:#dcfce7;border-color:#86efac;color:#15803d}
+.cmp-st-dif {background:#fee2e2;border-color:#fca5a5;color:#b91c1c}
 .cmp-2col .cmp-item:focus {border-color:#2563eb;outline:none}
 </style>
 
@@ -922,12 +927,19 @@ document.getElementById('rari-no').addEventListener('click', function () {
                 difs++;
             }
         });
-        document.getElementById('rari-cmp-status').textContent =
-            pedItens.length + ' itens no pedido, ' + nfItens.length + ' na NF — ' +
-            (difs ? difs + ' inconsistência(s).' : 'tudo confere. ') +
-            'Edite o ITEM da NF para o nº do item do pedido; itens repetidos somam. ' +
-            'Reduza a QTD. do pedido para receber menos nesta AR — ' +
-            'o saldo fica pendente no sistema.';
+        var stc = document.getElementById('rari-cmp-status');
+        stc.className = 'ccm-status cmp-st '
+            + (difs ? 'cmp-st-dif' : 'cmp-st-ok');
+        stc.innerHTML = '<span class="cmp-ico">'
+            + (difs ? '&#9888;' : '&#10004;') + '</span><span>'
+            + pedItens.length + ' itens no pedido, ' + nfItens.length
+            + ' na NF — '
+            + (difs ? '<b>' + difs + ' inconsistência(s)</b> — verifique '
+                + 'os itens em vermelho. '
+                : '<b>tudo confere</b> — a nota fiscal bate com o pedido. ')
+            + 'Edite o ITEM da NF para o nº do item do pedido; itens '
+            + 'repetidos somam. Reduza a QTD. do pedido para receber '
+            + 'menos nesta AR — o saldo fica pendente no sistema.</span>';
     }
     // QTD. do pedido editavel = quantidade coberta por esta AR;
     // reduzir deixa o restante como saldo pendente no sistema
@@ -1156,9 +1168,13 @@ document.getElementById('rari-no').addEventListener('click', function () {
             linha(['—', nf.cprod, nf.xprod, '', fmt(nf.qtd, 4), '',
                    '', fmt(nf.vprod), '', 'Item da NF sem item ' + nf.pedIx + ' no pedido']);
         });
-        status.textContent = difs
-            ? difs + ' divergência(s) entre o pedido e a nota fiscal.'
-            : 'Nenhuma divergência — quantidades e valores conferem com o pedido.';
+        status.className = 'cmp-st ' + (difs ? 'cmp-st-dif' : 'cmp-st-ok');
+        status.innerHTML = '<span class="cmp-ico">'
+            + (difs ? '&#9888;' : '&#10004;') + '</span><span>'
+            + (difs
+                ? difs + ' <b>divergência(s)</b> entre o pedido e a nota fiscal.'
+                : '<b>Nenhuma divergência</b> — quantidades e valores '
+                    + 'conferem com o pedido.') + '</span>';
     }
     // impressao das divergencias em nova janela
     document.getElementById('rari-div-print').addEventListener('click', function () {
