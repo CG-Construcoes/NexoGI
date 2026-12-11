@@ -981,8 +981,9 @@ function rarg_incluir(int $tempId): array
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
         }
         rarg_insert($pdo, 'Auditoria_LogEventos', [
-            'AuditObj_ID' => 'DOCUMENTO_DE_ENTRADA',
-            'AuditLog_Operacao' => 'INCLUSAO',
+            'AuditObj_ID' => 61,
+            'AuditLog_Operacao' => 3,
+            'UserName' => $usuarioAud,
             'AuditLog_Descricao' => "AR {$arNum} / Doc {$ent} incluído via NexoGI (AR_Temp {$tempId}) por {$usuario}",
         ]);
 
