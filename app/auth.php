@@ -55,6 +55,19 @@ function exigir_login(): void
     }
 }
 
+/** Para rotas JSON/API (app/ar-*): sessao expirada devolve 401+JSON —
+ *  o cliente mostra a mensagem em vez de receber o HTML do login. */
+function exigir_login_json(): void
+{
+    if (!usuario_logado()) {
+        http_response_code(401);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => false,
+            'erro' => 'Sessão expirada — entre novamente e reenvie.']);
+        exit;
+    }
+}
+
 function exigir_admin(): void
 {
     exigir_login();

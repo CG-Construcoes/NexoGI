@@ -1574,7 +1574,7 @@ switch ($rota) {
     case 'consulta-ccusto':
         // Subconsulta padrao de Centro de Custo (pacote compartilhado).
         // ctx=ar -> usa as bases de treino do beta do AR; demais -> env().
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1631,7 +1631,7 @@ switch ($rota) {
 
     case 'consulta-fornecedor':
         // Subconsulta padrao de Fornecedor ("Consulta Credores" do legado).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1678,7 +1678,7 @@ switch ($rota) {
 
     case 'consulta-natureza':
         // Subconsulta padrao de Natureza da Operacao (Natureza_Fiscal).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1715,7 +1715,7 @@ switch ($rota) {
 
     case 'consulta-municipio':
         // Lista de Municipios do ERP para o combo "Municipio de Consumo" da tela de AR.
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1738,7 +1738,7 @@ switch ($rota) {
 
     case 'consulta-pedido':
         // Subconsulta padrao de Pedidos (pedidos_query ja recebe o banco).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1777,7 +1777,7 @@ switch ($rota) {
 
     case 'ar-pedido-itens':
         // Itens de um Pedido para comparar com a NF na inclusao de AR (beta — treino).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1818,7 +1818,7 @@ switch ($rota) {
         // De-para aprendido fornecedor+cProd -> insumo-sub (CGGestao.msoft).
         // GET: ?base=&cre=&cprods=a,b,c  -> {ok, mapa:{cProd:{insumo,xprod}}}
         // POST (json ou form): {base, cre, cprod, xprod, insumo, espec}
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1868,13 +1868,13 @@ switch ($rota) {
 
     case 'ar-transmitir':
         // Filas locais agora ficam na faixa amarela do proprio registrar-nf
-        exigir_login();
+        exigir_login_json();
         redirecionar('registrar-nf');
         exit;
 
     case 'ar-fila':
         // Fila de capturas do AR Digital — listagem p/ importacao em lote.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         render('ar_fila', ['titulo' => 'Pedidos Importados — fila AR',
             'regs' => af_listar_tudo()]);
@@ -1884,7 +1884,7 @@ switch ($rota) {
         // Recebe a foto do close-up da chave e devolve os 44 digitos
         // lidos por OCR (realce incluso) — usado pela tela registrar-nf
         // para mostrar a chave ainda no cadastro.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1907,7 +1907,7 @@ switch ($rota) {
         // Recebe fotos[]/pdf/xml + dados do pedido e grava em msoft.AR_Temp.
         // As fotos viram UM pdf pesquisavel (tesseract+pdfunite); a chave e
         // extraida do XML (preferencia) ou do OCR do pdf/fotos.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2039,7 +2039,7 @@ switch ($rota) {
 
     case 'ar-temp':
         // Lista os envios do mobile p/ base+centro+pedido (botao Carregar).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2060,7 +2060,7 @@ switch ($rota) {
 
     case 'ar-temp-reg':
         // Um registro da fila (chave + xml + campos) p/ preencher a inclusao.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2077,7 +2077,7 @@ switch ($rota) {
     case 'ar-temp-converter':
         // POST {id}: gera o PDF pesquisavel das fotos e extrai a chave
         // de acesso (roda sob demanda no "Carregar" da inclusao).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2099,7 +2099,7 @@ switch ($rota) {
         // POST {id}: pipeline completo do "Importar Dados" da fila —
         // pdf->chave, XML pela SEFAZ/Sefin (certificados A1), parse,
         // grava AR_Imp* e calcula as divergencias Pedido x NF.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2126,7 +2126,7 @@ switch ($rota) {
         // POST {id} + arquivo 'xml': anexa o XML baixado manualmente
         // (SEFAZ fora de prazo / meudanfe sem retorno) e ja roda o
         // pipeline de importacao com ele.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2160,7 +2160,7 @@ switch ($rota) {
         // POST {id, chave}: digita/corrige a chave na fila (scanner/OCR
         // nao leu ou leu errado). Valida e limpa o erro — a linha volta
         // a ser importavel pelo lote ou pelo retry.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2187,7 +2187,7 @@ switch ($rota) {
     case 'ar-imp-reg':
         // Dados importados de um registro da fila (AR_Imp*) p/ preencher
         // a tela de inclusao — ja parseados, sem devolver o XML.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2224,7 +2224,7 @@ switch ($rota) {
         // ITEM associado ao pedido (Ped_Item) + quantidades/valores
         // reescalados pela QTD da AR (recebimento parcial com saldo).
         // A gravacao do AR (rarg_incluir) usa estes valores.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2274,7 +2274,7 @@ switch ($rota) {
     case 'ar-incluir-gravar':
         // POST {id}: gravacao REAL do AR na base ERP (treino em beta) —
         // port do trace "Inclusao de AR nfs.trc" (rarg_incluir).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2302,7 +2302,7 @@ switch ($rota) {
     case 'ar-temp-limpar':
         // POST {base,centro,pedido}: remove os envios do pedido da fila
         // (botao Concluir da inclusao do AR — a fila e temporaria).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2326,7 +2326,7 @@ switch ($rota) {
 
     case 'ar-temp-excluir':
         // POST {id}: remove um registro da fila (+ dados importados).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2349,7 +2349,7 @@ switch ($rota) {
         // Devolve o PDF das fotos da NF (abre no navegador). Se ainda
         // estiver o pacote ZIP das fotos (importacao nao rodou), monta
         // o PDF agora; se nao der, oferece o ZIP para download.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         $id = (int) ($_GET['id'] ?? 0);
         $pdf = af_pdf($id);
@@ -2377,7 +2377,7 @@ switch ($rota) {
     case 'ar-temp-xml':
         // POST do XML importado manualmente depois do Carregar (guarda na
         // fila p/ consulta posterior e extrai a chave).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
