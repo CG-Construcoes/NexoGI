@@ -2346,12 +2346,26 @@ switch ($rota) {
         exit;
 
     case 'ar-temp-pdf':
-        // Devolve o PDF das fotos da NF (abre no navegador).
+        // Devolve o PDF das fotos da NF (abre no navegador). Se ainda
+        // estiver o pacote ZIP das fotos (importacao nao rodou), monta
+        // o PDF agora; se nao der, oferece o ZIP para download.
         exigir_login();
         rar_beta_gate();
-        $pdf = af_pdf((int) ($_GET['id'] ?? 0));
+        $id = (int) ($_GET['id'] ?? 0);
+        $pdf = af_pdf($id);
+        if ($pdf !== null && str_starts_with($pdf, 'PK')) {
+            try { af_processar($id); } catch (Throwable) {}
+            $pdf = af_pdf($id);
+        }
         if ($pdf === null) {
             http_response_code(404);
+            exit;
+        }
+        if (str_starts_with($pdf, 'PK')) {
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="nf.zip"');
+            header('Cache-Control: no-store');
+            echo $pdf;
             exit;
         }
         header('Content-Type: application/pdf');
