@@ -1223,8 +1223,19 @@ quando `$sec['id'] === 'despesas'`.
   magic bytes PDF/ZIP/JPEG/PNG) + botoes XML/Nota Fiscal/Boleto por
   documento no footer (data-rar-panel troca c/ a selecao). Docs
   gravados antes desta versao tem Ent_XML NULL (botao some).
-- **PENDENTE**: NF-e (44) ainda nao validada ponta a ponta com nota
-  <90 dias (distDFeInt ~90 dias).
+- **MeuDanfe contratado (2026-12-14)**: resolve o limite de ~90 dias
+  do distDFeInt da SEFAZ. `meudanfe_baixar()` (app/nfe_sefaz.php,
+  API v2 api.meudanfe.com.br/v2/fd) e o fallback automatico de
+  `sefaz_baixar_pela_chave`: GET get/xml/{chave} (gratis se a nota ja
+  esta na conta) -> PUT add/{chave} (dispara busca na Receita, ~R$0,03)
+  -> repete ate liberar. Api-Key em MEUDANFE_APIKEY no .env. Log de
+  uso em `msoft.AR_Meudanfe_Log` (chave/operacao/resultado/usuario)
+  p/ auditar o consumo de creditos. Erros possiveis: apikey_invalida,
+  sem_creditos, nao_encontrada, xml_nao_retornado.
+- Ciclo completo VALIDADO ponta a ponta em treino (2026-12-14):
+  captura -> fila -> importar -> comparar -> Confirmar -> AR + doc +
+  titulo + baixa + PDF + Ent_XML + boleto separado + auditoria.
+  Bloqueio de pedido nao autorizado e atomicidade tambem testados OK.
 - **Gravacao real da AR**: usuario vai passar o trace de INSERT/UPDATE/
   DELETE nas bases de treino. Ate la, so visualizacao + CGGestao.
 - `git rm --cached storage/emails.log` recomendado (tokens expirados
