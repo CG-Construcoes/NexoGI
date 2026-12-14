@@ -261,3 +261,60 @@ function mu_opcoes(string $db): array
         FROM dbo.Municipios
         ORDER BY Municipio_Nome', [], $db);
 }
+
+/**
+ * Consulta padrao de Insumos — replica o SELECT do legado
+ * (traces/Consulta_Insumo.trc). Padroes do ERP:
+ * - especificacao por PREFIXO (LIKE 'x%') no insumo OU no sub-insumo;
+ * - exclui classe '00' e itens obsoletos (inativos='sim' reabre);
+ * - codigo aceita '008994', '8994' ou '008994.000' (insumo.sub).
+ * $f: espec, codigo, inativos. Limite TOP 500, ordem alfabetica.
+ */
+function ins_buscar(string $db, array $f): array
+{
+    $w = ["(Ins.ClaIns_Cod <> '00' OR Ins.ClaIns_Cod IS NULL)"];
+    $p = [];
+    if (($f['inativos'] ?? '') !== 'sim') {
+        $w[] = "(Ins.Insumo_ItemObsoleto <> 'S' OR Ins.Insumo_ItemObsoleto IS NULL)";
+    }
+    if (($f['espec'] ?? '') !== '') {
+        $w[] = "(Ins.Insumo_Especificacao LIKE ? OR EXISTS (
+            SELECT 1 FROM dbo.InsumoSub s WHERE s.Insumo_Cod = Ins.Insumo_Cod
+              AND s.SubInsumo_Especificacao LIKE ?))";
+        $p[] = $f['espec'] . '%';
+        $p[] = $f['espec'] . '%';
+    }
+    if (($f['codigo'] ?? '') !== '') {
+        $dig = preg_replace('/\D/', '', $f['codigo']);
+        $dig = strlen($dig) > 6 ? substr($dig, 0, strlen($dig) - 3) : $dig;
+        if ($dig !== '') {
+            $w[] = 'Ins.Insumo_Cod = ?';
+            $p[] = (int) $dig;
+        }
+    }
+    $sql = "SELECT TOP 500
+        Ins.Insumo_Cod,
+        SUBSTRING(CONVERT(char(7), Ins.Insumo_Cod + 1000000), 2, 6) Insumo_CodC,
+        RTRIM(CONVERT(varchar(120), Ins.Insumo_Especificacao)) Especificacao,
+        RTRIM(Ins.Unid_Cod) Unid_Cod,
+        RTRIM(CONVERT(varchar(80), ClaIns.ClaIns_Titulo)) Classe_Titulo,
+        RTRIM(CONVERT(varchar(80), GruIns.GruIns_Titulo)) Grupo_Titulo,
+        RTRIM(CONVERT(varchar(80), CarIns.CarIns_Titulo)) Carac_Titulo,
+        CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.InsumoSub s
+                WHERE s.Insumo_Cod = Ins.Insumo_Cod AND s.SubInsumo_Cod <> 0)
+             THEN 'S' ELSE 'N' END TemSub,
+        CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.Documento_de_Entrada_Item x
+                WHERE x.Insumo_Cod = Ins.Insumo_Cod) THEN 'S' ELSE 'N' END JADOC,
+        CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.Solicitacao_de_Compra_Itens x
+                WHERE x.Insumo_Cod = Ins.Insumo_Cod) THEN 'S' ELSE 'N' END JASOLI
+        FROM dbo.Insumo Ins
+        INNER JOIN dbo.Caracterizacao_de_Insumos CarIns
+            ON CarIns.ClaIns_Cod = Ins.ClaIns_Cod AND CarIns.GruIns_Cod = Ins.GruIns_Cod
+            AND CarIns.CarIns_Cod = Ins.CarIns_Cod
+        INNER JOIN dbo.Classe_de_Insumos ClaIns ON ClaIns.ClaIns_Cod = Ins.ClaIns_Cod
+        INNER JOIN dbo.Grupo_de_Insumos GruIns
+            ON GruIns.ClaIns_Cod = Ins.ClaIns_Cod AND GruIns.GruIns_Cod = Ins.GruIns_Cod
+        WHERE " . implode(' AND ', $w) . "
+        ORDER BY Ins.Insumo_Especificacao";
+    return query($sql, $p, $db);
+}

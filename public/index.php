@@ -11,6 +11,8 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // Permissao por tela: rotas mapeadas exigem acesso via grupos do usuario
 // (msoft.UsuarioGrupoMembro -> UsuarioGrupoTelas; admin sempre passa).
 $ROTAS_TELA = [
+    'insumos' => 'insumos',
+    'dev-insumos' => 'insumos',
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
     'ar-doc-arquivo' => 'registro-ar',
@@ -1796,6 +1798,43 @@ switch ($rota) {
         }
         exit;
 
+    case 'consulta-insumos':
+        // Subconsulta padrao de Insumos — SELECT replica
+        // traces/Consulta_Insumo.trc (prefixo, sem '00'/obsoletos).
+        exigir_login_json();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b) : banco_da_base($b);
+        };
+        try {
+            $f = [];
+            foreach (['espec', 'codigo', 'inativos'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (ins_buscar($dbDe($b), $f) as $r) {
+                    $r['base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
     case 'consulta-pedido':
         // Subconsulta padrao de Pedidos (pedidos_query ja recebe o banco).
         exigir_login_json();
@@ -2898,14 +2937,18 @@ switch ($rota) {
     /* ---- Telas "Em Desenvolvimento" (beta: ver auth.php exigir_beta) ---- */
 
     case 'dev-insumos':
-        exigir_beta();
+        // rota antiga (grupo Em Desenvolvimento) -> tela promovida
+        redirecionar('insumos' . ($_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : ''));
+
+    case 'insumos':
+        exigir_login();
         $base = dev_base();
         $f = dev_insumos_filtros();
         $insumo = (int) ($_GET['insumo'] ?? 0);
         $detalhe = $insumo > 0 ? dev_insumo_detalhe($base, $insumo) : null;
         render('dev_insumos', [
-            'titulo' => 'Consulta de Insumos - Tela em desenvolvimento',
-            'active' => 'dev-insumos', 'base' => $base, 'f' => $f,
+            'titulo' => 'Consulta de Insumos',
+            'active' => 'insumos', 'base' => $base, 'f' => $f,
             'unidades' => dev_insumos_unidades($base),
             'linhas' => $detalhe ? [] : dev_insumos_listar($base, $f),
             'detalhe' => $detalhe,

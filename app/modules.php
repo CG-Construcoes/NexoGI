@@ -41,7 +41,7 @@ const MODULES = [
     ]],
     ['nome' => 'Suprimentos',   'icone' => '🚚', 'itens' => [
         ['nome' => 'Cadastros', 'itens' => [
-            ['slug' => 'insumos', 'nome' => 'Insumos', 'pronto' => false],
+            ['slug' => 'insumos', 'nome' => 'Insumos', 'pronto' => true],
             ['slug' => 'credor',  'nome' => 'Credor',  'pronto' => false],
         ]],
         ['nome' => 'Solicitacoes', 'itens' => [
@@ -75,7 +75,6 @@ const MODULES = [
         ['slug' => 'indicadores-suprimentos',   'nome' => 'Suprimentos',   'pronto' => true],
     ]],
     ['nome' => 'Em Desenvolvimento', 'icone' => '🧪', 'beta' => true, 'itens' => [
-        ['slug' => 'dev-insumos',     'nome' => 'Consulta de Insumos',               'pronto' => true],
         ['slug' => 'dev-plano',       'nome' => 'Plano de Suprimento',               'pronto' => true],
         ['slug' => 'dev-avaliacao',   'nome' => 'Avaliação de Fornecedores',         'pronto' => true],
         ['slug' => 'dev-comparativo', 'nome' => 'Comparativo de Preços da Coleta',   'pronto' => true],

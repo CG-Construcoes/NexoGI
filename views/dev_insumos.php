@@ -72,7 +72,7 @@ $selFlag = fn(string $v, string $alvo): string => $v === $alvo ? 'selected' : ''
     <div class="dev-detalhe-tit">
         Insumo <?= sprintf('%06d', (int) $detalhe['Insumo_Cod']) ?> —
         <?= e(trim((string) $detalhe['Insumo_Especificacao'])) ?>
-        <a href="<?= url('dev-insumos?' . http_build_query(array_filter(['base' => $base] + $f))) ?>"
+        <a href="<?= url('insumos?' . http_build_query(array_filter(['base' => $base] + $f))) ?>"
            style="float:right;font-weight:400;font-size:11px">← voltar à lista</a>
     </div>
     <div class="dev-detalhe-grid">
@@ -130,7 +130,7 @@ $selFlag = fn(string $v, string $alvo): string => $v === $alvo ? 'selected' : ''
     <?php endif; ?>
     <?php foreach ($linhas as $l): ?>
         <tr>
-            <td><a href="<?= url('dev-insumos?' . http_build_query(['base' => $base, 'insumo' => $l['Insumo_Cod']])) ?>">
+            <td><a href="<?= url('insumos?' . http_build_query(['base' => $base, 'insumo' => $l['Insumo_Cod']])) ?>">
                 <?= sprintf('%06d', (int) $l['Insumo_Cod']) ?></a></td>
             <td><?= e($l['Especificacao']) ?></td>
             <td><?= e($l['Unid_Cod']) ?></td>
