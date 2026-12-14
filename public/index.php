@@ -13,6 +13,7 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $ROTAS_TELA = [
     'insumos' => 'insumos',
     'dev-insumos' => 'insumos',
+    'ins-imagem' => 'insumos',
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
     'ar-doc-arquivo' => 'registro-ar',
@@ -1815,8 +1816,18 @@ switch ($rota) {
             return $ctx === 'ar' ? rar_banco($b) : banco_da_base($b);
         };
         try {
+            if (($_GET['opcoes'] ?? '') === '1') {
+                $ops = [];
+                foreach ($bases as $b) { $ops[$b] = ins_opcoes($dbDe($b)); }
+                echo json_encode(['ok' => true, 'opcoes' => $ops],
+                    JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
             $f = [];
-            foreach (['espec', 'codigo', 'inativos'] as $c) {
+            foreach (['espec','codigo','inativos','sub','classe','grupo','caract',
+                      'unid','ncm','pis','obs','mig','ess','pat','exe','lic',
+                      'ucomp','ucompj','udoc','usol','unus','di','df','origem',
+                      'gruorigem','ref'] as $c) {
                 $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
             }
             $linhas = [];
@@ -2941,20 +2952,61 @@ switch ($rota) {
         redirecionar('insumos' . ($_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : ''));
 
     case 'insumos':
+        // Ficha de cadastro do insumo (replica da tela legada, somente
+        // leitura). A lupa do Cod.Insumo abre a Consulta de Insumos
+        // (rota consulta-insumos, SELECT de traces/Consulta_Insumo.trc).
         exigir_login();
         $base = dev_base();
-        $f = dev_insumos_filtros();
         $insumo = (int) ($_GET['insumo'] ?? 0);
-        $detalhe = $insumo > 0 ? dev_insumo_detalhe($base, $insumo) : null;
-        render('dev_insumos', [
-            'titulo' => 'Consulta de Insumos',
-            'active' => 'insumos', 'base' => $base, 'f' => $f,
-            'unidades' => dev_insumos_unidades($base),
-            'linhas' => $detalhe ? [] : dev_insumos_listar($base, $f),
-            'detalhe' => $detalhe,
-            'subs' => $detalhe ? dev_insumo_subs($base, $insumo) : [],
+        $ficha = $insumo > 0 ? ins_ficha(banco_da_base($base), $insumo) : null;
+        render('insumos', [
+            'titulo' => 'Insumos',
+            'active' => 'insumos', 'base' => $base,
+            'insumo' => $insumo, 'ficha' => $ficha,
+            'naoAchou' => $insumo > 0 && !$ficha,
         ]);
         break;
+
+    case 'ins-imagem':
+        // Serve anexo digitalizado do insumo (DocDig_Numero do cadastro).
+        exigir_login();
+        try {
+            $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+                ? $_GET['base'] : 'CONV';
+            $docdig = (int) ($_GET['docdig'] ?? 0);
+            $item = (int) ($_GET['item'] ?? 1);
+            if ($docdig <= 0 || $item <= 0) {
+                throw new InvalidArgumentException('[INS-401] Parâmetros inválidos.');
+            }
+            $st = conexao(banco_da_base($base))->prepare(
+                'SELECT DocDigItem_Imagem, RTRIM(DocDigItem_Descricao) ds
+                 FROM Documentos_Digitalizados_Item
+                 WHERE DocDig_Numero = ? AND DocDigItem_Numero = ?');
+            $st->execute([$docdig, $item]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row || $row['DocDigItem_Imagem'] === null) {
+                throw new RuntimeException('[INS-404] Anexo não encontrado.');
+            }
+            $bin = $row['DocDigItem_Imagem'];
+            $mime = 'application/pdf';
+            if (substr_compare($bin, 'PK', 0, 2) === 0) {
+                $mime = 'application/zip';
+            } elseif (substr_compare($bin, "\xFF\xD8", 0, 2) === 0) {
+                $mime = 'image/jpeg';
+            } elseif (substr_compare($bin, "\x89PNG", 0, 4) === 0) {
+                $mime = 'image/png';
+            }
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: inline; filename="'
+                . ($row['ds'] !== '' ? preg_replace('/[^\w.-]+/', '-', $row['ds']) : 'anexo')
+                . '.' . ($mime === 'application/pdf' ? 'pdf' : 'bin') . '"');
+            echo $bin;
+        } catch (Throwable $t) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $t->getMessage();
+        }
+        exit;
 
     case 'dev-plano':
         exigir_beta();
