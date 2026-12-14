@@ -1249,7 +1249,16 @@ quando `$sec['id'] === 'despesas'`.
   da home renderizam o grupo em vermelho via `.nav-grupo.beta` / `.card-beta`
   (fim do style.css). Busca de telas ($walkTelas) respeita a mesma regra.
 - Telas (todas somente SELECT, `dev_*` em app/ + views/dev_*):
-  `dev-insumos` (Consulta de Insumos + ficha/sub-insumos), `dev-plano` (Plano
+  ~~`dev-insumos`~~ PROMOVIDA (2026-12-14) — virou Suprimentos > Cadastros >
+  Insumos (`/insumos`, permissoes por grupo normais; `dev-insumos` redireciona).
+  Criada na mesma leva a **subconsulta padrao `consulta-insumos`** (JSON, base
+  CONV/MGA/TODAS) com `ins_buscar()` em `app/consultas.php` — replica
+  `traces/Consulta_Insumo.trc`: especificacao por PREFIXO no insumo OU
+  sub-insumo, exclui ClaIns '00' e ItemObsoleto 'S' (`inativos=sim` reabre),
+  codigo aceita '8994'/'008994'/'008994.000', TOP 500 por especificacao.
+  Follow-up das Solicitacoes ganhou lupa em Insumo/Sub (preenche codigo) e
+  Especificacao (preenche texto) abrindo essa consulta.
+  `dev-plano` (Plano
   de Suprimento: orcado x solicitado por insumo — `Projeto_ItemOrcPlanIns` x
   `Projeto_ItemOrcPlan` vs `Solicitacao_de_Compra_Itens`; drill p/ itens de
   orcamento), `dev-avaliacao` (abas Avaliados/Pendentes/Por fornecedor;
