@@ -9,7 +9,7 @@
 .dkb .col.over {outline:2px dashed #2563eb;outline-offset:-2px}
 .dkb .col h3 {margin:0;padding:7px 10px;font-size:11.5px;color:#33475c;
     text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid #a8bdd0;
-    display:flex;justify-content:space-between}
+    display:flex;justify-content:space-between;cursor:help}
 .dkb .col h3 .n {font-weight:400;color:#5d7185}
 .dkb .cards {display:flex;flex-direction:column;gap:7px;padding:8px}
 .dkb .card {background:#fff;border:1px solid #c6d3e0;border-radius:6px;
@@ -331,12 +331,13 @@ function render() {
         const lista = cards[col] || [];
         const div = document.createElement('div');
         div.className = 'col'; div.dataset.col = col;
-        div.innerHTML = `<h3 title="${esc(DKB.descricoes[col] || '')}">${esc(col)} <span class="n">${lista.length}</span></h3>
+        div.innerHTML = `<h3>${esc(col)} <span class="n">${lista.length}</span></h3>
             <div class="cards">${lista.map(cardHtml).join('')}</div>`;
         div.addEventListener('dragover', e => { e.preventDefault(); div.classList.add('over'); });
         div.addEventListener('dragleave', () => div.classList.remove('over'));
         div.addEventListener('drop', onDrop);
         board.appendChild(div);
+        bindColTip(div.querySelector('h3'), col);
     }
     board.querySelectorAll('.card').forEach(el => {
         if (EDIT) {
@@ -401,6 +402,20 @@ function bindTip(el) {
     });
     el.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
     el.addEventListener('dragstart', () => { tip.style.display = 'none'; });
+}
+/* tooltip do titulo da coluna: descricao da fase */
+function bindColTip(el, col) {
+    const desc = DKB.descricoes[col];
+    if (!desc) return;
+    el.addEventListener('mouseenter', () => {
+        tip.innerHTML = `<div class="tip-t">${esc(col)}</div>` + esc(desc);
+        tip.style.display = 'block';
+        const r = el.getBoundingClientRect(), tw = 300;
+        let x = Math.min(r.left, innerWidth - tw - 8);
+        tip.style.left = Math.max(8, x) + 'px';
+        tip.style.top = (r.bottom + 6) + 'px';
+    });
+    el.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
 }
 document.getElementById('dkb-mostr-arq')
     .addEventListener('change', render);
