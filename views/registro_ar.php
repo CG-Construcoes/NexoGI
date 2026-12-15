@@ -130,7 +130,8 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 </tbody><tfoot><tr><th colspan="6">Total</th><th class="col-valor"><?= e($fmt(array_sum(array_column($parcelas, 'TitaPag_Valor')))) ?></th><th></th></tr></tfoot></table></div></div>
 <?php endforeach; ?></section>
 <footer class="rar-footer">
-<?php if ($cab && trim((string) $cab['AR_Observacao']) !== ''): ?><p><strong>Obs. AR:</strong> <?= e($cab['AR_Observacao']) ?></p><?php endif; ?>
+<p><strong>Obs. AR:</strong> <span id="rar-obs-txt"><?= e(trim((string) ($cab['AR_Observacao'] ?? ''))) ?></span></p>
+<?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p><?php endforeach; ?>
 <?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>Criado por: <?= e($doc['Audit_Insert_UserName']) ?> — <?= e(data_br((string) $doc['Audit_Insert_Date'], true)) ?> | Última alteração: <?= e($doc['Audit_UserName']) ?> — <?= e(data_br((string) $doc['Audit_LastChange'], true)) ?></p><?php endforeach; ?>
 <?php $anexos = $ar['anexos'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero'];
     $lst = $anexos[$n] ?? []; ?>
@@ -143,7 +144,7 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <?php if (empty($doc['temXml']) && !$lst): ?><span class="rar-note">Sem anexos digitalizados neste documento.</span><?php endif; ?>
 </div>
 <?php endforeach; ?>
-<div class="rar-tools" style="margin-top:10px"><?php foreach (['Parcelas','Pedido','Medições','Solicitação','Obs. AR','Qualidade','Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
+<div class="rar-tools" style="margin-top:10px"><?php foreach (['Pedido','Medições','Solicitação'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?><button type="button" id="rar-btn-obs" title="Incluir/alterar a observação do AR">Obs. AR</button><button type="button" id="rar-btn-aval" title="Incluir/alterar a avaliação do fornecedor desta entrega">Qualidade</button><?php foreach (['Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
 <div class="rar-confirm"><button type="button" disabled>Confirmar</button><button type="button" disabled>Cancelar</button></div>
 </footer>
 </div>
@@ -340,6 +341,116 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
                 panel.hidden = panel.dataset.rarPanel !== id;
             });
         });
+    });
+})();
+</script>
+
+<dialog id="rar-obs-modal" class="rar-modal" aria-labelledby="rar-obs-titulo">
+<h2 id="rar-obs-titulo">Observação do AR <?= e($cab['AR_Numero'] ?? '') ?></h2>
+<div class="rar-modal-body">
+<textarea id="rar-obs-campo" rows="6" style="width:100%;box-sizing:border-box" maxlength="4000"></textarea>
+<p class="rar-note" id="rar-obs-status" role="status"></p>
+</div>
+<div class="rar-modal-actions"><button type="button" id="rar-obs-salvar">Confirmar</button><button type="button" id="rar-obs-fechar">Cancelar</button></div>
+</dialog>
+<dialog id="rar-aval-modal" class="rar-modal" aria-labelledby="rar-aval-titulo">
+<h2 id="rar-aval-titulo">Avaliação do fornecedor — Doc. <span id="rar-aval-doc"></span></h2>
+<div class="rar-modal-body">
+<div id="rar-aval-itens" style="overflow:auto;max-height:40vh"></div>
+<label style="margin-top:10px;display:block">Observação da avaliação<textarea id="rar-aval-obs" rows="4" style="width:100%;box-sizing:border-box" maxlength="128"></textarea></label>
+<p class="rar-note" id="rar-aval-status" role="status"></p>
+</div>
+<div class="rar-modal-actions"><button type="button" id="rar-aval-salvar">Confirmar</button><button type="button" id="rar-aval-fechar">Cancelar</button></div>
+</dialog>
+<script>
+(function () {
+    var CSRF = <?= json_encode(csrf_token()) ?>;
+    var BASE = <?= json_encode($base) ?>;
+    var ARNUM = <?= (int) ($cab['AR_Numero'] ?? 0) ?>;
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function docSel() {
+        var tr = document.querySelector('tr.rar-selected[data-rar-doc]');
+        return tr ? tr.dataset.rarDoc : '';
+    }
+    /* ---- Obs. AR ---- */
+    var dlgObs = document.getElementById('rar-obs-modal');
+    document.getElementById('rar-btn-obs').addEventListener('click', function () {
+        document.getElementById('rar-obs-campo').value =
+            document.getElementById('rar-obs-txt').textContent;
+        document.getElementById('rar-obs-status').textContent = '';
+        dlgObs.showModal();
+    });
+    document.getElementById('rar-obs-fechar').addEventListener('click', function () { dlgObs.close(); });
+    document.getElementById('rar-obs-salvar').addEventListener('click', function () {
+        var st = document.getElementById('rar-obs-status');
+        var txt = document.getElementById('rar-obs-campo').value;
+        st.textContent = 'Salvando…';
+        fetch('ar/obs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({base: BASE, ar: ARNUM, obs: txt, csrf: CSRF})})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
+                document.getElementById('rar-obs-txt').textContent = txt;
+                dlgObs.close();
+            })
+            .catch(function (e) { st.textContent = e.message; });
+    });
+    /* ---- Qualidade (avaliacao do fornecedor) ---- */
+    var dlgAval = document.getElementById('rar-aval-modal');
+    var avalEnt = '';
+    document.getElementById('rar-btn-aval').addEventListener('click', function () {
+        var ent = docSel();
+        if (!ent) { return; }
+        avalEnt = ent;
+        document.getElementById('rar-aval-doc').textContent = ent;
+        var st = document.getElementById('rar-aval-status');
+        st.textContent = 'Carregando…';
+        document.getElementById('rar-aval-itens').innerHTML = '';
+        document.getElementById('rar-aval-obs').value = '';
+        dlgAval.showModal();
+        fetch('ar-aval-get?base=' + encodeURIComponent(BASE) + '&ent=' + encodeURIComponent(ent))
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha na consulta.'); }
+                var h = '<table class="tabela"><thead><tr><th>Item</th><th>Descrição</th>'
+                    + '<th style="width:90px">Pontuação</th></tr></thead><tbody>';
+                d.itens.forEach(function (i) {
+                    h += '<tr><td>' + esc(i.txt || i.cod) + '</td><td>' + esc(i.descr) + '</td>'
+                        + '<td><input type="number" min="0" max="10" step="0.5" data-cod="'
+                        + esc(i.cod) + '" value="' + (i.pont == null ? '' : i.pont)
+                        + '" style="width:70px"></td></tr>';
+                });
+                h += '</tbody></table>';
+                if (!d.itens.length) { h = '<p class="rar-note">Documento sem itens de avaliação.</p>'; }
+                document.getElementById('rar-aval-itens').innerHTML = h;
+                document.getElementById('rar-aval-obs').value = d.obs || '';
+                st.textContent = '';
+            })
+            .catch(function (e) { st.textContent = e.message; });
+    });
+    document.getElementById('rar-aval-fechar').addEventListener('click', function () { dlgAval.close(); });
+    document.getElementById('rar-aval-salvar').addEventListener('click', function () {
+        var st = document.getElementById('rar-aval-status');
+        var itens = {};
+        document.querySelectorAll('#rar-aval-itens input[data-cod]').forEach(function (i) {
+            itens[i.dataset.cod] = i.value;
+        });
+        var obs = document.getElementById('rar-aval-obs').value;
+        st.textContent = 'Salvando…';
+        fetch('ar/aval', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({base: BASE, ent: avalEnt, obs: obs, itens: itens, csrf: CSRF})})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
+                var sp = document.querySelector('p[data-rar-panel="' + avalEnt + '"] .rar-aval-txt');
+                if (sp) { sp.textContent = obs; }
+                dlgAval.close();
+            })
+            .catch(function (e) { st.textContent = e.message; });
     });
 })();
 </script>

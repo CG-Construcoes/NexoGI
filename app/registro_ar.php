@@ -188,6 +188,10 @@ function rar_consultar(string $base, int $id): ?array
         d.Ent_ValorCOFINS, d.Ent_ValorCSSL, d.Audit_Insert_UserName, d.Audit_Insert_Date,
         d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao,
         d.DocDig_Numero,
+        (SELECT RTRIM(CONVERT(varchar(128), av.EntAval_ItemObs))
+            FROM dbo.Documento_de_Entrada_Avaliacao av
+            WHERE av.Ent_Numero = d.Ent_Numero
+              AND av.EntAval_Pontuacao IS NULL) avalObs,
         CASE WHEN d.Ent_XML IS NULL THEN 0 ELSE 1 END temXml,
         (SELECT COUNT(*) FROM dbo.Documentos_Digitalizados_Item di
             WHERE di.DocDig_Numero = d.DocDig_Numero
@@ -215,6 +219,11 @@ function rar_consultar(string $base, int $id): ?array
         JOIN dbo.Documento_de_Entrada d ON d.Ent_Numero = t.Ent_Numero
         LEFT JOIN dbo.Especie_de_Titulos_Apagar e ON e.EspTit_Cod = t.EspTit_Cod
         WHERE d.AR_Numero = ? ORDER BY t.Ent_Numero, t.TitaPag_ParNumero, t.TitaPag_SParNumero', [$id], $db);
+    foreach ($docs as &$doc) {
+        $doc['avalObs'] = trim((string) ($doc['avalObs'] ?? ''));
+        if ($doc['avalObs'] === 'OBSERVAÇÃO') { $doc['avalObs'] = ''; }
+    }
+    unset($doc);
     $anexos = [];
     foreach ($docs as $doc) {
         if (empty($doc['DocDig_Numero'])) { continue; }
@@ -363,4 +372,120 @@ function ar_texto_pdf(string $pdf): string
     }
     @rmdir($dir);
     return $txt;
+}
+
+/** Usuario da sessao p/ auditoria (mesma regra do rarg_incluir). */
+function rar_user(): string
+{
+    return substr((string) ($_SESSION['nome'] ?? '')
+        ?: (string) strtok((string) ($_SESSION['usuario'] ?? 'nexogi'), '@')
+        ?: 'nexogi', 0, 24);
+}
+
+/** Itens + observacao da avaliacao do fornecedor do documento (botao
+ *  "Qualidade" da consulta). Modelo em AR_ItensAvaliacao: o registro de
+ *  grupo (2100=materiais / 5000=servicos, pontuacao NULL) carrega a
+ *  observacao; os demais itens tem peso e pontuacao 0-10. */
+function rar_aval_get(string $base, int $ent): array
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-408] Documento inválido.');
+    }
+    $rows = query("SELECT RTRIM(a.EntAval_ItemCod) cod,
+        RTRIM(m.itemtxt) txt, RTRIM(CONVERT(varchar(192), m.itemdescr)) descr,
+        m.peso, CASE WHEN a.EntAval_Pontuacao IS NULL THEN 1 ELSE 0 END grp,
+        a.EntAval_Pontuacao pont,
+        RTRIM(CONVERT(varchar(128), a.EntAval_ItemObs)) obs
+        FROM dbo.Documento_de_Entrada_Avaliacao a
+        LEFT JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+        WHERE a.Ent_Numero = ? ORDER BY a.EntAval_ItemCod", [$ent], rar_banco($base));
+    $obs = '';
+    $itens = [];
+    foreach ($rows as $r) {
+        if ((int) $r['grp'] === 1) {
+            $obs = trim($r['obs']) === 'OBSERVAÇÃO' ? '' : trim($r['obs']);
+            continue;
+        }
+        $itens[] = $r;
+    }
+    return ['itens' => $itens, 'obs' => $obs];
+}
+
+/** Inclui/altera a observacao do AR (botao "Obs. AR" da consulta). */
+function rar_obs_salvar(string $base, int $ar, string $obs): void
+{
+    if ($ar <= 0) {
+        throw new InvalidArgumentException('[AR-406] AR inválido.');
+    }
+    $pdo = conexao(rar_banco($base));
+    $pdo->beginTransaction();
+    try {
+        $af = $pdo->prepare('UPDATE dbo.Aviso_de_Recebimento
+            SET AR_Observacao = ? WHERE AR_Numero = ?');
+        $af->execute([mb_substr(trim($obs), 0, 4000), $ar]);
+        if ($af->rowCount() < 1) {
+            throw new RuntimeException("[AR-406] AR {$ar} não encontrado na base {$base}.");
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (27, 2, ?, ?)')
+            ->execute([$user, "AR {$ar}: observação do AR alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
+}
+
+/** Inclui/altera a avaliacao do fornecedor do documento (botao
+ *  "Qualidade"). Grava a observacao no registro do grupo, a pontuacao
+ *  de cada item (0-10) e recalcula Ent_PontuacaoAvaliacao (media
+ *  ponderada pelo peso do modelo AR_ItensAvaliacao). */
+function rar_aval_salvar(string $base, int $ent, string $obs, array $ponts): void
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-407] Documento inválido.');
+    }
+    $pdo = conexao(rar_banco($base));
+    $pdo->beginTransaction();
+    try {
+        $obs = mb_substr(trim($obs), 0, 128);
+        $af = $pdo->prepare("UPDATE dbo.Documento_de_Entrada_Avaliacao
+            SET EntAval_ItemObs = ? WHERE Ent_Numero = ?
+              AND EntAval_Pontuacao IS NULL");
+        $af->execute([$obs === '' ? '           OBSERVAÇÃO' : $obs, $ent]);
+        if ($af->rowCount() < 1) {
+            throw new RuntimeException("[AR-407] Documento {$ent} sem avaliação registrada.");
+        }
+        $upd = $pdo->prepare('UPDATE dbo.Documento_de_Entrada_Avaliacao
+            SET EntAval_Pontuacao = ? WHERE Ent_Numero = ?
+              AND EntAval_ItemCod = ? AND EntAval_Pontuacao IS NOT NULL');
+        foreach ($ponts as $cod => $p) {
+            if (!is_numeric($p)) { continue; }
+            $upd->execute([max(0, min(10, (float) $p)), $ent, trim((string) $cod)]);
+        }
+        $st = $pdo->prepare("SELECT SUM(a.EntAval_Pontuacao * m.peso)
+            / NULLIF(SUM(m.peso), 0)
+            FROM dbo.Documento_de_Entrada_Avaliacao a
+            JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+              AND m.peso IS NOT NULL
+            WHERE a.Ent_Numero = ? AND a.EntAval_Pontuacao IS NOT NULL");
+        $st->execute([$ent]);
+        $nota = $st->fetchColumn();
+        if ($nota !== false && $nota !== null) {
+            $pdo->prepare('UPDATE dbo.Documento_de_Entrada
+                SET Ent_PontuacaoAvaliacao = ? WHERE Ent_Numero = ?')
+                ->execute([round((float) $nota, 2), $ent]);
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (61, 2, ?, ?)')
+            ->execute([$user, "Doc {$ent}: avaliação do fornecedor alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
 }

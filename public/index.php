@@ -17,6 +17,9 @@ $ROTAS_TELA = [
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
     'ar-doc-arquivo' => 'registro-ar',
+    'ar-aval-get' => 'registro-ar',
+    'ar/obs' => 'registro-ar',
+    'ar/aval' => 'registro-ar',
     'ar-digital' => 'registrar-nf',
     'registrar-nf' => 'registrar-nf',
     'ar-foto' => 'registrar-nf',
@@ -1617,6 +1620,58 @@ switch ($rota) {
             http_response_code(404);
             header('Content-Type: text/plain; charset=UTF-8');
             echo $t->getMessage();
+        }
+        exit;
+
+    case 'ar-aval-get':
+        // Itens + obs da avaliacao do fornecedor do documento (JSON).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            echo json_encode(['ok' => true]
+                + rar_aval_get((string) ($_GET['base'] ?? ''),
+                    (int) ($_GET['ent'] ?? 0)), JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar/obs':
+        // Inclui/altera AR_Observacao — botao "Obs. AR" da consulta.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=utf-8');
+        try {
+            $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            if (($in['csrf'] ?? '') !== csrf_token()) {
+                throw new InvalidArgumentException('CSRF invalido.');
+            }
+            rar_obs_salvar((string) ($in['base'] ?? ''), (int) ($in['ar'] ?? 0),
+                (string) ($in['obs'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()]);
+        }
+        exit;
+
+    case 'ar/aval':
+        // Inclui/altera a avaliacao do fornecedor do documento —
+        // botao "Qualidade" da consulta (obs + pontuacao por item).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=utf-8');
+        try {
+            $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            if (($in['csrf'] ?? '') !== csrf_token()) {
+                throw new InvalidArgumentException('CSRF invalido.');
+            }
+            rar_aval_salvar((string) ($in['base'] ?? ''), (int) ($in['ent'] ?? 0),
+                (string) ($in['obs'] ?? ''), (array) ($in['itens'] ?? []));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()]);
         }
         exit;
 
