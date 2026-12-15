@@ -47,6 +47,7 @@
 /* dialogo cronograma (Cond. Fornec. e Crono. Entrega) */
 .crono-back {position:fixed;inset:0;background:rgba(15,30,45,.45);z-index:1500;
     display:flex;align-items:center;justify-content:center;padding:14px}
+.crono-back[hidden] {display:none}
 .crono-box {background:#eef2f7;border:1px solid #7d99b5;border-radius:6px;
     width:min(1100px,97vw);max-height:93vh;overflow:auto;padding:10px 12px;
     box-shadow:0 12px 36px rgba(0,0,0,.35);font-size:11.5px}
