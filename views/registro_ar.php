@@ -503,13 +503,16 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             if (o.cod === sel) { found = true; }
             h += '<option value="' + esc(o.cod) + '"'
                 + (o.cod === sel ? ' selected' : '')
-                + '>' + esc(o.cod + ' - ' + o.titulo) + '</option>';
+                + '>' + esc(o.titulo) + '</option>';
         });
         if (!found) {
             h += '<option value="' + esc(sel) + '" selected>'
                 + esc(sel + ' - (fuera de catálogo)') + '</option>';
         }
         return h;
+    }
+    function clsSyncCod(div, cls, cod) {
+        div.querySelector('input.' + cls + '-cod').value = cod;
     }
     function clsFillSub(div) {
         var a = div.querySelector('select.cls-ass').value;
@@ -519,6 +522,7 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
         sg.innerHTML = clsOpts(CLS.subgos.filter(function (s) {
             return s.assunto === a && s.go === g;
         }), keep);
+        clsSyncCod(div, 'cls-sub', sg.value);
     }
     function clsFillGo(div) {
         var a = div.querySelector('select.cls-ass').value;
@@ -527,6 +531,7 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
         g.innerHTML = clsOpts(CLS.gos.filter(function (o) {
             return o.assunto === a;
         }), keep);
+        clsSyncCod(div, 'cls-go', g.value);
         clsFillSub(div);
     }
     function clsCenOpts(sel) {
@@ -586,29 +591,48 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
         div.className = 'rar-cls-item';
         div.dataset.entitem = i.EntItem_Numero;
         div.style.cssText = 'border:1px solid #cfd8dc;border-radius:6px;padding:10px;margin-bottom:12px';
-        div.innerHTML = '<p style="margin:0 0 8px"><strong>Item ' + esc(i.EntItem_Item)
-            + ' — ' + esc(i.espec) + '</strong></p>'
-            + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">'
-            + '<label>Assunto<br><select class="cls-ass">' + clsOpts(CLS.assuntos, i.assunto) + '</select></label>'
-            + '<label>Grupo Orçamentário<br><select class="cls-go"></select></label>'
-            + '<label>SubGrupo Orçamentário<br><select class="cls-sub"></select></label>'
+        div.innerHTML = '<p style="margin:0 0 10px;padding:7px 12px;background:#397c80;color:#fff;'
+            + 'font-size:13px;font-weight:600;text-align:center;border-radius:4px">'
+            + esc(i.espec || 'Item ' + i.EntItem_Item) + '</p>'
+            + '<div style="margin-bottom:8px">'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:150px;font-size:12px">Assunto</label>'
+            + '<input class="cls-ass-cod" size="4" readonly style="text-align:right">'
+            + '<select class="cls-ass" style="flex:1">' + clsOpts(CLS.assuntos, i.assunto) + '</select></div>'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:150px;font-size:12px">Grupo Orçamentário</label>'
+            + '<input class="cls-go-cod" size="6" readonly style="text-align:right">'
+            + '<select class="cls-go" style="flex:1"></select></div>'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:150px;font-size:12px">SubGrupo Orçamentário</label>'
+            + '<input class="cls-sub-cod" size="8" readonly style="text-align:right">'
+            + '<select class="cls-sub" style="flex:1"></select></div>'
             + '</div>'
             + '<div class="rar-grid"><table class="tabela cls-apl"><thead><tr>'
             + '<th>Item</th><th>Centro</th><th>Nome do Centro de Negócio</th><th>%</th><th>Valor</th><th></th>'
             + '</tr></thead><tbody></tbody><tfoot><tr><th colspan="3">Total</th>'
             + '<th class="cls-tot-perc col-valor"></th><th class="cls-tot-val col-valor"></th><th></th></tr></tfoot></table></div>'
             + '<button type="button" class="cls-add" style="margin-top:6px">+ Centro</button>';
-        div.querySelector('select.cls-ass').addEventListener('change', function () { clsFillGo(div); });
+        div.querySelector('select.cls-ass').addEventListener('change', function () {
+            clsSyncCod(div, 'cls-ass', this.value);
+            clsFillGo(div);
+        });
         div.querySelector('select.cls-go').addEventListener('change', function () { clsFillSub(div); });
+        div.querySelector('select.cls-sub').addEventListener('change', function () {
+            clsSyncCod(div, 'cls-sub', this.value);
+        });
         div.querySelector('.cls-add').addEventListener('click', function () {
             clsAplRow(div, null);
             clsSeqs(div);
             clsTotais(div);
         });
+        clsSyncCod(div, 'cls-ass', i.assunto || '');
         clsFillGo(div);
         div.querySelector('select.cls-go').value = i.go || '';
+        clsSyncCod(div, 'cls-go', i.go || '');
         clsFillSub(div);
         div.querySelector('select.cls-sub').value = i.subgo || '';
+        clsSyncCod(div, 'cls-sub', i.subgo || '');
         (i.apl || []).forEach(function (ap) { clsAplRow(div, ap); });
         clsSeqs(div);
         clsTotais(div);
