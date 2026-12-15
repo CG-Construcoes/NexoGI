@@ -66,7 +66,14 @@
 .crono-linha {display:flex;gap:6px;align-items:flex-end;margin-bottom:5px}
 .crono-linha:last-child {margin-bottom:0}
 .crono-chk {display:flex;align-items:center;gap:4px;font-size:10.5px;color:#33475c;
-    font-weight:700;white-space:nowrap}
+    font-weight:700}
+.crono-chk input[type=checkbox], .crono-radios input[type=radio] {flex:0 0 auto;width:auto}
+/* codigo estreito dentro do dialogo (cod de 2-6 chars) */
+.crono-grupos .combo .cod {width:44px;min-width:44px}
+.crono-grupos .combo .nm {flex:1;min-width:0}
+.crono-grupos .g-prev {flex:0 0 295px}
+.crono-grupos .g-prazo {flex:1.45;min-width:360px}
+.crono-grupos .g-transp {flex:1;min-width:330px}
 .crono-radios {display:flex;gap:10px;font-size:10.5px;color:#33475c;font-weight:700;
     align-items:center;flex-wrap:wrap}
 .crono-sec {font-size:11px;font-weight:700;color:#fff;background:#1d6e63;
@@ -316,7 +323,7 @@
     <div class="crono-box">
         <h3 class="crono-tit">Cronograma de Entrega do Pedido de Compras</h3>
         <div class="crono-grupos">
-            <fieldset>
+            <fieldset class="g-prev">
                 <legend>Previsão de Entrega</legend>
                 <div class="crono-linha">
                     <div class="campo" style="width:110px">
@@ -345,7 +352,7 @@
                     <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['Pedido_EmpenhoPorItem'] ?? '')) === 'S' ? 'checked' : '' ?>> Empenhos pela Data de Entrega dos Itens</span>
                 </div>
             </fieldset>
-            <fieldset>
+            <fieldset class="g-prazo">
                 <legend>Condições de Fornecimento - Prazo</legend>
                 <div class="crono-linha">
                     <div class="campo" style="flex:1">
@@ -367,8 +374,8 @@
                         <input readonly value="<?= e($iniMap[$iniCod] ?? $iniCod) ?>">
                     </div>
                 </div>
-                <div class="crono-linha">
-                    <div class="campo" style="width:60px">
+                <div class="crono-linha" style="align-items:center">
+                    <div class="campo" style="width:78px">
                         <label>Ou Nº Parc. Iguais</label>
                         <input readonly value="<?= e($c['PedForn_NumParc'] ?? '') ?>">
                     </div>
@@ -376,7 +383,7 @@
                     <div class="campo" style="width:45px">
                         <input readonly value="<?= e($c['PedForn_DiaFixo'] ?? '') ?>">
                     </div>
-                    <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['PedForn_AjustaParaSexta'] ?? '')) === 'S' ? 'checked' : '' ?>> Ajustar para Sexta-Feira se Final de Semana</span>
+                    <span class="crono-chk" style="flex:1"><input type="checkbox" disabled <?= trim((string) ($c['PedForn_AjustaParaSexta'] ?? '')) === 'S' ? 'checked' : '' ?>> Ajustar para Sexta-Feira se Final de Semana</span>
                 </div>
                 <div class="crono-linha">
                     <div class="campo" style="flex:1.2">
@@ -395,7 +402,7 @@
                     </div>
                 </div>
             </fieldset>
-            <fieldset>
+            <fieldset class="g-transp">
                 <legend>Condições de Fornecimento - Transporte</legend>
                 <div class="crono-linha">
                     <div class="campo" style="width:60px">
