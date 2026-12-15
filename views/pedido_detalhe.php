@@ -44,6 +44,40 @@
 .ped-leg .bts-fim .tot {background:#dbe4ee;border:1px solid #a8bdd0;border-radius:4px;
     padding:3px 14px;font-weight:700;font-size:12.5px;color:#172b45;margin-left:8px}
 .ped-leg .td-c {text-align:center}
+/* dialogo cronograma (Cond. Fornec. e Crono. Entrega) */
+.crono-back {position:fixed;inset:0;background:rgba(15,30,45,.45);z-index:1500;
+    display:flex;align-items:center;justify-content:center;padding:14px}
+.crono-box {background:#eef2f7;border:1px solid #7d99b5;border-radius:6px;
+    width:min(1100px,97vw);max-height:93vh;overflow:auto;padding:10px 12px;
+    box-shadow:0 12px 36px rgba(0,0,0,.35);font-size:11.5px}
+.crono-tit {font-size:13px;font-weight:700;color:#172b45;margin:0 0 8px}
+.crono-grupos {display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.crono-grupos fieldset {border:1px solid #a8bdd0;border-radius:4px;padding:6px 8px 8px;
+    margin:0;flex:1;min-width:280px;background:#f7fafd}
+.crono-grupos legend {font-size:10px;font-weight:700;color:#33475c;
+    text-transform:uppercase;letter-spacing:.3px;padding:0 4px}
+.crono-grupos .campo {display:flex;flex-direction:column;gap:2px;min-width:0}
+.crono-grupos .campo label {font-size:9.5px;font-weight:700;color:#33475c;
+    text-transform:uppercase;letter-spacing:.2px}
+.crono-grupos input, .crono-grupos .falso-input {border:1px solid #9db2c8;background:#fff;
+    border-radius:3px;padding:2px 6px;font-size:11px;color:#172b45;width:100%;
+    box-sizing:border-box}
+.crono-linha {display:flex;gap:6px;align-items:flex-end;margin-bottom:5px}
+.crono-linha:last-child {margin-bottom:0}
+.crono-chk {display:flex;align-items:center;gap:4px;font-size:10.5px;color:#33475c;
+    font-weight:700;white-space:nowrap}
+.crono-radios {display:flex;gap:10px;font-size:10.5px;color:#33475c;font-weight:700;
+    align-items:center;flex-wrap:wrap}
+.crono-sec {font-size:11px;font-weight:700;color:#fff;background:#1d6e63;
+    text-align:center;padding:3px 8px;border-radius:3px;margin:9px 0 0}
+.crono-tab {width:100%;border-collapse:collapse;margin-top:0;background:#fff}
+.crono-tab th, .crono-tab td {border:1px solid #b7c6d6;padding:2px 6px;font-size:10.5px;
+    text-align:center;white-space:nowrap}
+.crono-tab th {background:#dbe4ee;color:#33475c;font-weight:700}
+.crono-tab td.esq {text-align:left}
+.crono-tab td.num {text-align:right}
+.crono-rod {display:flex;justify-content:space-between;align-items:center;
+    margin-top:10px;gap:10px;flex-wrap:wrap}
 </style>
 <div class="pagina-lista ped-leg">
 <?php if (!$det): ?>
@@ -212,7 +246,7 @@
         <button type="button" disabled title="Indisponível nesta etapa de consulta">Preço Orç.</button>
         <button type="button" disabled title="Indisponível nesta etapa de consulta">Preço Depósito</button>
         <button type="button" disabled title="Indisponível nesta etapa de consulta">Baixas/Parcelas do Empenho</button>
-        <button type="button" disabled title="Indisponível nesta etapa de consulta">Cond. Fornec. e Crono. Entrega</button>
+        <button type="button" id="bt-crono" title="Cronograma de Entrega do Pedido de Compras">Cond. Fornec. e Crono. Entrega</button>
     </div>
     <div class="bts">
         <button type="button" disabled title="Indisponível nesta etapa de consulta">Adiantam</button>
@@ -246,5 +280,299 @@
             <a class="bt" href="<?= e(url('pedidos')) ?>?base=<?= e($det['base']) ?>">🚪 Sair</a>
         </div>
     </div>
+
+<?php
+    // dados do dialogo "Cond. Fornec. e Crono. Entrega" (somente leitura)
+    $fmtPrazo = function ($v) {
+        $v = trim((string) $v);
+        return $v === '' ? '' : implode('/', str_split($v, 3));
+    };
+    $foraMap = ['N' => 'N-Sem Deslocamento', 'S' => 'S-Fora a Semana',
+        'Q' => 'Q-Fora a Quinzena', 'M' => 'M-Fora o Mês'];
+    $iniMap = ['F' => 'Faturamento', 'P' => 'Pedido', 'E' => 'Entrega'];
+    $foraCod = trim((string) ($c['PedForn_PrazoFora'] ?? ''));
+    $iniCod = trim((string) ($c['PedForn_PrazoInicio'] ?? ''));
+    $ctrCod = trim((string) ($c['PedForn_CTR'] ?? ''));
+    $classDoc = trim((string) ($c['Pedido_ClassDocCondForn'] ?? '')); // S=classificado, T=hibrido, demais=a classificar
+
+    $datasIt = [];
+    $porItemData = [];
+    foreach ($det['cronoItens'] as $r) {
+        $d = substr((string) $r['CronoPedItem_Data'], 0, 10);
+        $datasIt[$d] = true;
+        $porItemData[(int) $r['PedItem_Numero']][$d] = $r;
+    }
+    $datasIt = array_keys($datasIt);
+    sort($datasIt);
+    $itPorNum = [];
+    foreach ($det['itens'] as $it) {
+        $itPorNum[(int) $it['PedItem_Numero']] = $it;
+    }
+    $numsCrono = array_keys($porItemData);
+    sort($numsCrono);
+?>
+<div id="crono-back" class="crono-back" hidden>
+    <div class="crono-box">
+        <h3 class="crono-tit">Cronograma de Entrega do Pedido de Compras</h3>
+        <div class="crono-grupos">
+            <fieldset>
+                <legend>Previsão de Entrega</legend>
+                <div class="crono-linha">
+                    <div class="campo" style="width:110px">
+                        <label>Valor do Pedido</label>
+                        <input readonly value="<?= e(br($totalPedido)) ?>">
+                    </div>
+                    <div class="campo" style="width:95px">
+                        <label>Data de Entrega</label>
+                        <input readonly value="<?= e(data_br($c['Pedido_PrevDataEnt'] ?? null)) ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="width:110px">
+                        <label>Periodicidade</label>
+                        <input readonly value="<?= e($c['Pedido_PrevPeriod'] ?? '') ?>">
+                    </div>
+                    <div class="campo" style="width:95px">
+                        <label>Núm. de Entregas</label>
+                        <input readonly value="<?= e($c['Pedido_PrevNumEnt'] ?? '') ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['Pedido_PrevUsaPeriodMes'] ?? '')) === 'S' ? 'checked' : '' ?>> Período de 01 mês</span>
+                </div>
+                <div class="crono-linha">
+                    <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['Pedido_EmpenhoPorItem'] ?? '')) === 'S' ? 'checked' : '' ?>> Empenhos pela Data de Entrega dos Itens</span>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Condições de Fornecimento - Prazo</legend>
+                <div class="crono-linha">
+                    <div class="campo" style="flex:1">
+                        <label>Dias</label>
+                        <input readonly value="<?= e($fmtPrazo($c['PedForn_PrazoDias'] ?? '')) ?>">
+                    </div>
+                    <div class="campo" style="flex:1">
+                        <label>Fora</label>
+                        <input readonly value="<?= e($foraMap[$foraCod] ?? $foraCod) ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="flex:1">
+                        <label>Perc (%)</label>
+                        <input readonly value="<?= e($fmtPrazo($c['PedForn_PrazoPerc'] ?? '')) ?>">
+                    </div>
+                    <div class="campo" style="flex:1">
+                        <label>Início</label>
+                        <input readonly value="<?= e($iniMap[$iniCod] ?? $iniCod) ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="width:60px">
+                        <label>Ou Nº Parc. Iguais</label>
+                        <input readonly value="<?= e($c['PedForn_NumParc'] ?? '') ?>">
+                    </div>
+                    <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['PedForn_UsaDiaFixo'] ?? '')) === 'S' ? 'checked' : '' ?>> Dia Fixo</span>
+                    <div class="campo" style="width:45px">
+                        <input readonly value="<?= e($c['PedForn_DiaFixo'] ?? '') ?>">
+                    </div>
+                    <span class="crono-chk"><input type="checkbox" disabled <?= trim((string) ($c['PedForn_AjustaParaSexta'] ?? '')) === 'S' ? 'checked' : '' ?>> Ajustar para Sexta-Feira se Final de Semana</span>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="flex:1.2">
+                        <label>Espécie de Pagto</label>
+                        <div class="combo">
+                            <input class="cod" readonly value="<?= e(trim((string) ($c['EspTit_Cod'] ?? ''))) ?>">
+                            <input class="nm" readonly value="<?= e($c['EspTit_Titulo'] ?? '') ?>">
+                        </div>
+                    </div>
+                    <div class="campo" style="flex:1.2">
+                        <label>Contato</label>
+                        <div class="combo">
+                            <input class="cod" readonly value="<?= e(trim((string) ($c['CreCom_Seq'] ?? ''))) ?>">
+                            <input class="nm" readonly value="<?= e($c['Contato'] ?? '') ?>">
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Condições de Fornecimento - Transporte</legend>
+                <div class="crono-linha">
+                    <div class="campo" style="width:60px">
+                        <label>CTR</label>
+                        <input readonly value="<?= e($ctrCod === '' ? '' : ($ctrCod === 'C' ? 'CIF' : 'FOB')) ?>">
+                    </div>
+                    <div class="campo" style="flex:1">
+                        <label>Transportador</label>
+                        <input readonly value="<?= e(trim(trim((string) ($c['Frete_Cre_Cod'] ?? '')) . ' ' . ($c['Transportador'] ?? ''))) ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="width:70px">
+                        <label>Peso</label>
+                        <input readonly value="<?= e($c['FretePeso'] !== null && $c['FretePeso'] !== '' ? br($c['FretePeso'], 4) : '') ?>">
+                    </div>
+                    <div class="campo" style="width:50px">
+                        <label>Unid</label>
+                        <input readonly value="<?= e(trim((string) ($c['FretePeso_Unid_Cod'] ?? ''))) ?>">
+                    </div>
+                    <div class="campo" style="width:90px">
+                        <label>Preço Unitário</label>
+                        <input readonly value="<?= e($c['FretePeso_PrUnit'] !== null && $c['FretePeso_PrUnit'] !== '' ? br($c['FretePeso_PrUnit'], 6) : '') ?>">
+                    </div>
+                    <div class="campo" style="width:90px">
+                        <label>Valor Frete</label>
+                        <input readonly value="<?= e(br($c['FretePeso_Valor'] ?? 0)) ?>">
+                    </div>
+                    <div class="campo" style="width:85px">
+                        <label>Data</label>
+                        <input readonly value="<?= e(data_br($c['PedForn_DataEntrega'] ?? null)) ?>">
+                    </div>
+                </div>
+                <div class="crono-linha">
+                    <label style="font-size:9.5px;font-weight:700;color:#33475c;text-transform:uppercase">Classificação do Documento</label>
+                    <span class="crono-radios">
+                        <span><input type="radio" name="clsdoc" disabled <?= $classDoc === 'S' ? 'checked' : '' ?>> Classificado</span>
+                        <span><input type="radio" name="clsdoc" disabled <?= $classDoc !== 'S' && $classDoc !== 'T' ? 'checked' : '' ?>> A Classificar</span>
+                        <span><input type="radio" name="clsdoc" disabled <?= $classDoc === 'T' ? 'checked' : '' ?>> Híbrido</span>
+                    </span>
+                </div>
+                <div class="crono-linha">
+                    <div class="campo" style="flex:1">
+                        <label>Obs da Condição</label>
+                        <input readonly value="<?= e($c['ObsCondForn'] ?? '') ?>">
+                    </div>
+                </div>
+            </fieldset>
+        </div>
+
+        <div class="crono-sec">Cronograma de Entrega (Pedido)</div>
+        <table class="crono-tab">
+            <thead>
+                <tr>
+                    <th style="width:24px"></th>
+                    <?php foreach ($det['crono'] as $r): ?>
+                    <th colspan="2"><?= e(data_br($r['CronoPed_Data'])) ?></th>
+                    <?php endforeach; ?>
+                    <?php if (!$det['crono']): ?><th>—</th><?php endif; ?>
+                </tr>
+                <tr>
+                    <th></th>
+                    <?php foreach ($det['crono'] as $r): ?>
+                    <th>%</th><th>Valor</th>
+                    <?php endforeach; ?>
+                    <?php if (!$det['crono']): ?><th>—</th><?php endif; ?>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td></td>
+                    <?php foreach ($det['crono'] as $r): ?>
+                    <td class="num"><?= e(br($r['CronoPed_Perc'], 4)) ?></td>
+                    <td class="num"><?= e(br($r['CronoPed_Valor'], 2)) ?></td>
+                    <?php endforeach; ?>
+                    <?php if (!$det['crono']): ?><td class="vazio">Sem cronograma registrado.</td><?php endif; ?>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="crono-sec">Cronograma de Entrega (Itens do Pedido)</div>
+        <table class="crono-tab">
+            <thead>
+                <tr>
+                    <th rowspan="2">Item</th>
+                    <th rowspan="2">Insumo</th>
+                    <th rowspan="2">Especificação</th>
+                    <?php foreach ($datasIt as $d): ?>
+                    <th colspan="3"><?= e(data_br($d)) ?></th>
+                    <?php endforeach; ?>
+                    <?php if (!$datasIt): ?><th>—</th><?php endif; ?>
+                </tr>
+                <tr>
+                    <?php foreach ($datasIt as $d): ?>
+                    <th>Quantidade</th><th>%</th><th>Valor</th>
+                    <?php endforeach; ?>
+                    <?php if (!$datasIt): ?><th>—</th><?php endif; ?>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($numsCrono as $num):
+                    $it = $itPorNum[$num] ?? null; ?>
+                <tr>
+                    <td><?= e($it['PedItem_Item'] ?? str_pad((string) $num, 3, '0', STR_PAD_LEFT)) ?></td>
+                    <td><?= e(str_replace('-', '', (string) ($it['Insumo_CodC'] ?? ''))) ?></td>
+                    <td class="esq"><?= e($it['Especificacao'] ?? '') ?></td>
+                    <?php foreach ($datasIt as $d):
+                        $r = $porItemData[$num][$d] ?? null; ?>
+                    <td class="num"><?= $r ? e(br($r['CronoPedItem_Quantidade'], 4)) : '' ?></td>
+                    <td class="num"><?= $r ? e(br($r['CronoPedItem_Perc'], 4)) : '' ?></td>
+                    <td class="num"><?= $r ? e(br($r['CronoPedItem_Valor'], 2)) : '' ?></td>
+                    <?php endforeach; ?>
+                    <?php if (!$datasIt): ?><td></td><?php endif; ?>
+                </tr>
+                <?php endforeach; ?>
+                <?php if (!$numsCrono): ?>
+                <tr><td colspan="6" class="vazio">Sem cronograma por item registrado.</td></tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+
+        <div class="crono-sec">Previsão de Pagamento de Parcelas</div>
+        <table class="crono-tab">
+            <thead>
+                <tr>
+                    <th style="width:24px"></th>
+                    <?php foreach ($det['parcelas'] as $r): ?>
+                    <th><?= e(data_br($r['CronoPedPar_Data'])) ?></th>
+                    <?php endforeach; ?>
+                    <?php if (!$det['parcelas']): ?><th>—</th><?php endif; ?>
+                </tr>
+                <tr>
+                    <th></th>
+                    <?php foreach ($det['parcelas'] as $r): ?>
+                    <th>Valor</th>
+                    <?php endforeach; ?>
+                    <?php if (!$det['parcelas']): ?><th>—</th><?php endif; ?>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td></td>
+                    <?php foreach ($det['parcelas'] as $r): ?>
+                    <td class="num"><?= e(br($r['CronoPedPar_Valor'], 2)) ?></td>
+                    <?php endforeach; ?>
+                    <?php if (!$det['parcelas']): ?><td class="vazio">Sem parcelas previstas.</td><?php endif; ?>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="crono-rod">
+            <span class="crono-chk"><input type="checkbox" disabled> Ajusta Linha</span>
+            <span class="bts" style="margin:0">
+                <button type="button" disabled title="Somente leitura nesta consulta">✓ Ok</button>
+                <button type="button" disabled title="Somente leitura nesta consulta">✗ Cancela</button>
+                <button type="button" disabled title="Somente leitura nesta consulta">Recalcular Valores</button>
+                <button type="button" disabled title="Somente leitura nesta consulta">Zerar Valores</button>
+                <button type="button" id="crono-fechar">🚪 Sair</button>
+            </span>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var back = document.getElementById('crono-back');
+    document.getElementById('bt-crono').addEventListener('click', function () {
+        back.hidden = false;
+    });
+    document.getElementById('crono-fechar').addEventListener('click', function () {
+        back.hidden = true;
+    });
+    back.addEventListener('click', function (ev) {
+        if (ev.target === back) back.hidden = true;
+    });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') back.hidden = true;
+    });
+})();
+</script>
 <?php endif; ?>
 </div>
