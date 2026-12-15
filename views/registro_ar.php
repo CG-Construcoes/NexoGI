@@ -498,11 +498,17 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
     var CLS = null;
     function clsOpts(list, sel) {
         var h = '<option value=""></option>';
+        var found = !sel;
         list.forEach(function (o) {
+            if (o.cod === sel) { found = true; }
             h += '<option value="' + esc(o.cod) + '"'
                 + (o.cod === sel ? ' selected' : '')
                 + '>' + esc(o.cod + ' - ' + o.titulo) + '</option>';
         });
+        if (!found) {
+            h += '<option value="' + esc(sel) + '" selected>'
+                + esc(sel + ' - (fuera de catálogo)') + '</option>';
+        }
         return h;
     }
     function clsFillSub(div) {
