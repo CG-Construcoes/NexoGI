@@ -1043,6 +1043,18 @@ quando `$sec['id'] === 'despesas'`.
   dois itens e uma parcela, totais 928,50 (conforme prints/trace).
 - Retencoes exibidas em resumo; interfaces completas de impostos, XML, IBS/CBS,
   medicoes, classificacao e gravacao ficam para etapas posteriores.
+- **Rodape (2026-12-15)**: botao Parcelas removido (parcelas ja na tela).
+  `Obs. AR` inclui/altera `Aviso_de_Recebimento.AR_Observacao` (POST `ar/obs`,
+  audit obj 27). `Qualidade` inclui/altera a avaliacao do fornecedor do
+  documento selecionado: `Documento_de_Entrada_Avaliacao` (obj 61) — o
+  registro de grupo (EntAval_Pontuacao NULL) carrega a obs ('OBSERVAÇÃO' =
+  vazio); itens carregam pontuacao 0-10. `rar_aval_salvar` recalcula
+  `Ent_PontuacaoAvaliacao` = media ponderada (pesos do modelo
+  `AR_ItensAvaliacao`, join por `m.peso IS NOT NULL` — tiporerecord esta
+  sujo no legado). Rotas `ar-aval-get` (GET JSON) e `ar/aval` (POST JSON).
+  O rodape exibe a "Qualificação do fornecedor" por documento (abaixo da
+  Obs. AR): pontuacao ponderada + grade item/descricao/peso/pontuacao +
+  obs da avaliacao; atualizada pelo JS apos salvar, sem reload.
 
 ## Isolamento ERP por endereco (2026-11-06)
 - Producao somente apos PR/liberacao e deploy pelo usuario. Nao acessar producao durante desenvolvimento/testes.
