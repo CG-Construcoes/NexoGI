@@ -187,7 +187,7 @@ function rar_consultar(string $base, int $id): ?array
         d.Ent_ValorINSS, d.Ent_ValorISS, d.Ent_ValorIRRF, d.Ent_ValorPIS,
         d.Ent_ValorCOFINS, d.Ent_ValorCSSL, d.Audit_Insert_UserName, d.Audit_Insert_Date,
         d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao,
-        d.DocDig_Numero,
+        d.DocDig_Numero, d.Ent_PontuacaoAvaliacao,
         (SELECT RTRIM(CONVERT(varchar(128), av.EntAval_ItemObs))
             FROM dbo.Documento_de_Entrada_Avaliacao av
             WHERE av.Ent_Numero = d.Ent_Numero
@@ -224,6 +224,17 @@ function rar_consultar(string $base, int $id): ?array
         if ($doc['avalObs'] === 'OBSERVAÇÃO') { $doc['avalObs'] = ''; }
     }
     unset($doc);
+    $avals = [];
+    foreach (query('SELECT a.Ent_Numero, RTRIM(a.EntAval_ItemCod) cod,
+        RTRIM(m.itemtxt) txt, RTRIM(CONVERT(varchar(192), m.itemdescr)) descr,
+        m.peso, a.EntAval_Pontuacao pont
+        FROM dbo.Documento_de_Entrada_Avaliacao a
+        JOIN dbo.Documento_de_Entrada d ON d.Ent_Numero = a.Ent_Numero
+        LEFT JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+        WHERE d.AR_Numero = ? AND a.EntAval_Pontuacao IS NOT NULL
+        ORDER BY a.Ent_Numero, a.EntAval_ItemCod', [$id], $db) as $r) {
+        $avals[(int) $r['Ent_Numero']][] = $r;
+    }
     $anexos = [];
     foreach ($docs as $doc) {
         if (empty($doc['DocDig_Numero'])) { continue; }
@@ -235,7 +246,7 @@ function rar_consultar(string $base, int $id): ?array
             [$doc['DocDig_Numero']], $db);
     }
     return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens,
-            'parcelas' => $parcelas, 'anexos' => $anexos];
+            'parcelas' => $parcelas, 'anexos' => $anexos, 'avals' => $avals];
 }
 
 /** Extrai a chave de acesso da NF-e (44 digitos) de um texto de DANFE.

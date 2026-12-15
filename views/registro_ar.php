@@ -131,7 +131,15 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <?php endforeach; ?></section>
 <footer class="rar-footer">
 <p><strong>Obs. AR:</strong> <span id="rar-obs-txt"><?= e(trim((string) ($cab['AR_Observacao'] ?? ''))) ?></span></p>
-<?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p><?php endforeach; ?>
+<?php $avals = $ar['avals'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero']; $it = $avals[$n] ?? []; ?>
+<div class="rar-aval-view" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>
+<p style="margin:6px 0"><strong>Qualificação do fornecedor</strong><?php if ($doc['Ent_PontuacaoAvaliacao'] !== null): ?> — Pontuação: <strong class="rar-aval-nota"><?= e($fmt($doc['Ent_PontuacaoAvaliacao'])) ?></strong><?php else: ?> — <span class="rar-aval-nota">sem pontuação</span><?php endif; ?></p>
+<?php if ($it): ?><div class="rar-grid"><table class="tabela"><thead><tr><th>Item</th><th>Descrição</th><th>Peso</th><th>Pontuação</th></tr></thead><tbody>
+<?php foreach ($it as $i): ?><tr><td><?= e(trim((string) $i['txt']) !== '' ? $i['txt'] : $i['cod']) ?></td><td><?= e($i['descr']) ?></td><td class="col-valor"><?= e($fmt($i['peso'])) ?></td><td class="col-valor rar-aval-pont" data-cod="<?= e($i['cod']) ?>" data-peso="<?= e((string) $i['peso']) ?>"><?= e($fmt($i['pont'])) ?></td></tr><?php endforeach; ?>
+</tbody></table></div><?php else: ?><p class="rar-note">Documento sem avaliação registrada.</p><?php endif; ?>
+<p class="rar-note"><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p>
+</div>
+<?php endforeach; ?>
 <?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>Criado por: <?= e($doc['Audit_Insert_UserName']) ?> — <?= e(data_br((string) $doc['Audit_Insert_Date'], true)) ?> | Última alteração: <?= e($doc['Audit_UserName']) ?> — <?= e(data_br((string) $doc['Audit_LastChange'], true)) ?></p><?php endforeach; ?>
 <?php $anexos = $ar['anexos'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero'];
     $lst = $anexos[$n] ?? []; ?>
@@ -446,8 +454,30 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
-                var sp = document.querySelector('p[data-rar-panel="' + avalEnt + '"] .rar-aval-txt');
-                if (sp) { sp.textContent = obs; }
+                var panel = document.querySelector('.rar-aval-view[data-rar-panel="' + avalEnt + '"]');
+                if (panel) {
+                    var soma = 0, somaPeso = 0;
+                    panel.querySelectorAll('.rar-aval-pont').forEach(function (td) {
+                        var v = itens[td.dataset.cod];
+                        if (v === '' || v == null) {
+                            v = td.textContent.replace(/\./g, '').replace(',', '.');
+                        }
+                        var f = parseFloat(v);
+                        if (isNaN(f)) { return; }
+                        td.textContent = f.toLocaleString('pt-BR',
+                            {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                        var ps = parseFloat(td.dataset.peso) || 0;
+                        soma += f * ps; somaPeso += ps;
+                    });
+                    var notaEl = panel.querySelector('.rar-aval-nota');
+                    if (notaEl && somaPeso > 0) {
+                        notaEl.textContent = (Math.round(soma / somaPeso * 100) / 100)
+                            .toLocaleString('pt-BR',
+                                {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                    }
+                    var obsEl = panel.querySelector('.rar-aval-txt');
+                    if (obsEl) { obsEl.textContent = obs; }
+                }
                 dlgAval.close();
             })
             .catch(function (e) { st.textContent = e.message; });
