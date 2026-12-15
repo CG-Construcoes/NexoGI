@@ -500,3 +500,138 @@ function rar_aval_salvar(string $base, int $ent, string $obs, array $ponts): voi
         throw $e;
     }
 }
+
+/** Classificacao orcamentaria dos itens do documento (botao
+ *  "Classificação" da consulta). Assunto/GO/SubGO ficam em
+ *  Documento_de_Entrada_Item; o rateio por centro fica em
+ *  Documento_de_Entrada_Item_Apl. Devolve os itens + rateio e as
+ *  listas de opcoes (assuntos, GOs, SubGOs, centros). */
+function rar_classif_get(string $base, int $ent): array
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-409] Documento inválido.');
+    }
+    $db = rar_banco($base);
+    $itens = query('SELECT i.EntItem_Numero, i.EntItem_Item,
+        RTRIM(CONVERT(varchar(200), i.EntItem_Especificacao)) espec,
+        RTRIM(i.Assunto_Cod) assunto, RTRIM(i.GO_Cod) go,
+        RTRIM(i.SubGO_Cod) subgo, i.EntItem_TotalItem_E total
+        FROM dbo.Documento_de_Entrada_Item i WHERE i.Ent_Numero = ?
+        ORDER BY i.EntItem_Item', [$ent], $db);
+    $apls = [];
+    foreach (query("SELECT a.EntItem_Numero, RTRIM(a.EntItemApl_Item) seq,
+        RTRIM(a.Empresa_Cod) emp, RTRIM(a.Filial_Cod) fil, RTRIM(a.Centro_Cod) cc,
+        RTRIM(a.Empresa_Cod)+'.'+RTRIM(a.Filial_Cod)+'.'+RTRIM(a.Centro_Cod) codc,
+        RTRIM(CONVERT(varchar(200), c.Centro_Nome)) nome,
+        a.EntItemApl_Percentual perc, a.EntItemApl_Valor valor
+        FROM dbo.Documento_de_Entrada_Item_Apl a
+        LEFT JOIN dbo.Centro_de_Custo c ON c.Empresa_Cod = a.Empresa_Cod
+            AND c.Filial_Cod = a.Filial_Cod AND c.Centro_Cod = a.Centro_Cod
+        WHERE a.Ent_Numero = ? ORDER BY a.EntItem_Numero, a.EntItemApl_Item",
+        [$ent], $db) as $r) {
+        $apls[(int) $r['EntItem_Numero']][] = $r;
+    }
+    foreach ($itens as &$i) {
+        $i['apl'] = $apls[(int) $i['EntItem_Numero']] ?? [];
+    }
+    unset($i);
+    return [
+        'itens' => $itens,
+        'assuntos' => query('SELECT RTRIM(Assunto_Cod) cod,
+            RTRIM(Assunto_Titulo) titulo FROM dbo.Assunto
+            ORDER BY Assunto_Cod', [], $db),
+        'gos' => query('SELECT RTRIM(Assunto_Cod) assunto, RTRIM(GO_Cod) cod,
+            RTRIM(GO_Titulo) titulo FROM dbo.Grupo_Orcamentario
+            ORDER BY Assunto_Cod, GO_Cod', [], $db),
+        'subgos' => query('SELECT RTRIM(Assunto_Cod) assunto, RTRIM(GO_Cod) go,
+            RTRIM(SubGO_Cod) cod, RTRIM(SubGO_Titulo) titulo
+            FROM dbo.SubGrupo_Orcamentario
+            ORDER BY Assunto_Cod, GO_Cod, SubGO_Cod', [], $db),
+        'centros' => query("SELECT RTRIM(Empresa_Cod) emp, RTRIM(Filial_Cod) fil,
+            RTRIM(Centro_Cod) cc,
+            RTRIM(Empresa_Cod)+'.'+RTRIM(Filial_Cod)+'.'+RTRIM(Centro_Cod) codc,
+            RTRIM(CONVERT(varchar(200), Centro_Nome)) nome
+            FROM dbo.Centro_de_Custo ORDER BY codc", [], $db),
+    ];
+}
+
+/** Inclui/altera a classificacao orcamentaria dos itens do documento
+ *  (botao "Classificação" da consulta). Grava Assunto/GO/SubGO no item
+ *  e refaz o rateio por centro em Documento_de_Entrada_Item_Apl;
+ *  cada item precisa fechar 100%. */
+function rar_classif_salvar(string $base, int $ent, array $itens): void
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-409] Documento inválido.');
+    }
+    $db = rar_banco($base);
+    $okSub = [];
+    foreach (query('SELECT RTRIM(Assunto_Cod) a, RTRIM(GO_Cod) g,
+        RTRIM(SubGO_Cod) s FROM dbo.SubGrupo_Orcamentario', [], $db) as $r) {
+        $okSub[$r['a'] . '|' . $r['g'] . '|' . $r['s']] = true;
+    }
+    $okCen = [];
+    foreach (query("SELECT RTRIM(Empresa_Cod)+'.'+RTRIM(Filial_Cod)
+        +'.'+RTRIM(Centro_Cod) k FROM dbo.Centro_de_Custo", [], $db) as $r) {
+        $okCen[$r['k']] = true;
+    }
+    $pdo = conexao($db);
+    $pdo->beginTransaction();
+    try {
+        $upd = $pdo->prepare('UPDATE dbo.Documento_de_Entrada_Item
+            SET Assunto_Cod = ?, GO_Cod = ?, SubGO_Cod = ?
+            WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+        $del = $pdo->prepare('DELETE FROM dbo.Documento_de_Entrada_Item_Apl
+            WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+        $ins = $pdo->prepare('INSERT INTO dbo.Documento_de_Entrada_Item_Apl
+            (Ent_Numero, EntItem_Numero, EntItemApl_Item, Empresa_Cod,
+             Filial_Cod, Centro_Cod, EntItemApl_Percentual, EntItemApl_Valor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($itens as $it) {
+            $eit = (int) ($it['entItem'] ?? 0);
+            $a = str_pad(trim((string) ($it['assunto'] ?? '')), 2, '0', STR_PAD_LEFT);
+            $g = str_pad(trim((string) ($it['go'] ?? '')), 4, '0', STR_PAD_LEFT);
+            $s = str_pad(trim((string) ($it['subgo'] ?? '')), 6, '0', STR_PAD_LEFT);
+            if (!isset($okSub["{$a}|{$g}|{$s}"])) {
+                throw new InvalidArgumentException("[AR-410] Classificação {$a}/{$g}/{$s} inexistente (item {$eit}).");
+            }
+            $upd->execute([$a, $g, $s, $ent, $eit]);
+            if ($upd->rowCount() < 1) {
+                throw new RuntimeException("[AR-410] Item {$eit} não encontrado no documento {$ent}.");
+            }
+            $del->execute([$ent, $eit]);
+            $seq = 0;
+            $soma = 0.0;
+            foreach ((array) ($it['apl'] ?? []) as $ap) {
+                $emp = strtoupper(trim((string) ($ap['emp'] ?? '')));
+                $fil = str_pad(trim((string) ($ap['fil'] ?? '')), 2, '0', STR_PAD_LEFT);
+                $cc = str_pad(trim((string) ($ap['cc'] ?? '')), 4, '0', STR_PAD_LEFT);
+                if (!isset($okCen["{$emp}.{$fil}.{$cc}"])) {
+                    throw new InvalidArgumentException("[AR-410] Centro {$emp}.{$fil}.{$cc} inexistente (item {$eit}).");
+                }
+                $perc = (float) ($ap['perc'] ?? 0);
+                $soma += $perc;
+                $seq++;
+                $ins->execute([$ent, $eit,
+                    str_pad((string) $seq, 3, '0', STR_PAD_LEFT),
+                    $emp, $fil, $cc, $perc, (float) ($ap['valor'] ?? 0)]);
+            }
+            if ($seq < 1) {
+                throw new InvalidArgumentException("[AR-410] Item {$eit} sem rateio por centro.");
+            }
+            if (abs($soma - 100) > 0.01) {
+                throw new InvalidArgumentException("[AR-410] Item {$eit}: soma dos percentuais = "
+                    . number_format($soma, 2, ',', '') . '% — deve fechar 100%.');
+            }
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (61, 2, ?, ?)')
+            ->execute([$user, "Doc {$ent}: classificação de itens alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
+}
