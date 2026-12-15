@@ -29,11 +29,11 @@ $cards = [
     // em teste
     ['Gravacao do AR no ERP (ar-incluir-gravar)', 'Suprimentos', 'Rotina',
      'Fim do lancamento manual de recebimento — nota entra conferida',
-     'Em Teste', 'Port do trace: documento, itens 2100, parcelas, Sped_CHV_NFE, CHV_NFE_CV.'],
-    // a fazer / backlog
+     'Teste Alfa', 'Port do trace: documento, itens 2100, parcelas, Sped_CHV_NFE, CHV_NFE_CV.'],
+    // backlog
     ['Comparacao de precos de insumos (SEINFRA/SINAPI/ultimas compras)', 'Suprimentos', 'Rotina',
      'Negociacao com base em referencia de mercado',
-     'A Fazer', 'Cruzar de-para de insumos com bases publicas e historico CG.'],
+     'Backlog', 'Cruzar de-para de insumos com bases publicas e historico CG.'],
     ['Escrita direta nas bases do ERP', 'Infra', 'Infra',
      'Abre caminho para baixas, lancamentos e cadastros pelo NexoGI',
      'Backlog', 'Decisao estrategica: grants + auditoria.'],

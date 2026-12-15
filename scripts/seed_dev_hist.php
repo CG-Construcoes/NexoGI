@@ -64,17 +64,15 @@ $cards = [
     // ----- em teste -----
     ['Gravação do AR no ERP (ar-incluir-gravar)', 'Scanner', 'Rotina',
         'Fim do lançamento manual — nota entra conferida (itens 2100, Sped_CHV_NFE, CHV_NFE_CV)',
-        'Em Teste', '2026-12-04'],
-
-    // ----- a fazer -----
-    ['Teste e2e com NF-e real (fila → inclusão → gravação)', 'Scanner', 'Rotina',
-        'Validar o pipeline completo com uma nota de verdade', 'A Fazer', null],
-    ['Port spProcBaixaPrevisaoPedido (baixa de previsão)', 'Scanner', 'Rotina',
-        'Gravação baixa a previsão do pedido como o ERP faz', 'A Fazer', null],
-    ['Restrição por obra nas consultas/relatórios', 'Configurações', 'Melhoria',
-        'Filtrar linhas por centro (hoje só o picker é restrito)', 'A Fazer', null],
+        'Teste Alfa', '2026-12-04'],
 
     // ----- backlog -----
+    ['Teste e2e com NF-e real (fila → inclusão → gravação)', 'Scanner', 'Rotina',
+        'Validar o pipeline completo com uma nota de verdade', 'Backlog', null],
+    ['Port spProcBaixaPrevisaoPedido (baixa de previsão)', 'Scanner', 'Rotina',
+        'Gravação baixa a previsão do pedido como o ERP faz', 'Backlog', null],
+    ['Restrição por obra nas consultas/relatórios', 'Configurações', 'Melhoria',
+        'Filtrar linhas por centro (hoje só o picker é restrito)', 'Backlog', null],
     ['Comparação de preços de insumos (SEINFRA/SINAPI/últimas compras)', 'Suprimentos', 'Rotina',
         'Comprar com referência de mercado — economia direta na obra', 'Backlog', null],
     ['Escrita direta nas bases do ERP', 'Infra', 'Infra',
@@ -98,8 +96,8 @@ foreach ($cards as $c) {
         [$tit, '', $col, $area, $tipo, $ganho, 'Misrain', $ordem++, $eu ?: null,
             $stamp,
             $dt ? $stamp : null,
-            in_array($col, ['Em Andamento', 'Em Teste', 'Concluido'], true) ? $stamp : null,
-            in_array($col, ['Em Teste', 'Concluido'], true) ? $stamp : null,
+            in_array($col, ['Em Andamento', 'Teste Alfa', 'Teste Beta', 'Concluido'], true) ? $stamp : null,
+            in_array($col, ['Teste Alfa', 'Teste Beta', 'Concluido'], true) ? $stamp : null,
             $col === 'Concluido' ? $stamp : null]
     );
     $id = (int) $row[0]['Card_Id'];

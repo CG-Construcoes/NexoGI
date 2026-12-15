@@ -3252,6 +3252,7 @@ switch ($rota) {
             'active' => 'dev-kanban',
             'dadosJs' => [
                 'colunas'    => DEVK_COLUNAS,
+                'descricoes' => DEVK_DESCRICOES,
                 'tipos'      => DEVK_TIPOS,
                 'prioridades' => DEVK_PRIORIDADES,
                 'podeEditar' => usuario_pode('dev-kanban', 'alterar'),

@@ -6,23 +6,31 @@ declare(strict_types=1);
  * Tabelas msoft.Dev_* na base CGGestao (ver scripts/migrar_dev_kanban.php
  * / C:\Temp\criar_dev_kanban.sql).
  *
- * Board: Backlog -> A Fazer -> Em Andamento -> Em Teste -> Concluido.
- * Cada mudanca de coluna carimba a data (AFazerEm/AndamentoEm/TesteEm/
+ * Board: Backlog -> Em Andamento -> Teste Alfa -> Teste Beta -> Concluido.
+ * Cada mudanca de coluna carimba a data (AndamentoEm/TesteEm/BetaEm/
  * ConcluidoEm) e grava Dev_CardEvento — e isso que alimenta a visao
  * semanal e a apresentacao por periodo.
  * Dev_CardAnexo: screenshots do card (viram imagens do PowerPoint).
  * Dev_Semana: nota de curadoria por semana (segunda-feira = chave).
  */
 
-const DEVK_COLUNAS = ['Backlog', 'A Fazer', 'Em Andamento', 'Em Teste', 'Concluido'];
+const DEVK_COLUNAS = ['Backlog', 'Em Andamento', 'Teste Alfa', 'Teste Beta', 'Concluido'];
 const DEVK_TIPOS   = ['Tela', 'Rotina', 'Melhoria', 'Bugfix', 'Infra'];
 const DEVK_PRIORIDADES = ['Baixa', 'Media', 'Alta', 'Critica'];
 // coluna -> campo de data que ela carimba ao entrar
 const DEVK_DATAS = [
-    'A Fazer'      => 'AFazerEm',
     'Em Andamento' => 'AndamentoEm',
-    'Em Teste'     => 'TesteEm',
+    'Teste Alfa'   => 'TesteEm',
+    'Teste Beta'   => 'BetaEm',
     'Concluido'    => 'ConcluidoEm',
+];
+// descricao de cada coluna (tooltip ao passar o mouse no titulo)
+const DEVK_DESCRICOES = [
+    'Backlog'      => 'Fase onde deverão ser realizados os Planejamentos e Levantamentos dos requisitos, Análise de Viabilidade e Especificação, design e arquitetura.',
+    'Em Andamento' => 'Desenvolvimento, Codificação e alinhamentos com os usuários fim.',
+    'Teste Alfa'   => 'Teste de funcionamento básico de acordo com o projeto proposto.',
+    'Teste Beta'   => 'Testes realizados pelo usuário com o acompanhamento do desenvolvedor, realizados em ambiente de testes.',
+    'Concluido'    => 'Itens que foram ou estão prontos para serem liberados na versão de produção.',
 ];
 
 /** Id do usuario logado (msoft.Usuarios.Id) ou null. */
@@ -371,20 +379,21 @@ function devk_segunda(string $data): string
 }
 
 /**
- * Semanas com movimento: cards que entraram em Em Teste ou Concluido
- * naquela semana (pelas datas carimbadas). Mais novo primeiro.
+ * Semanas com movimento: cards que entraram em teste (alfa ou beta) ou
+ * Concluido naquela semana (pelas datas carimbadas). Mais novo primeiro.
  */
 function devk_evolucao(int $nSemanas = 12): array
 {
     $limite = devk_segunda(date('Y-m-d', strtotime("-" . ($nSemanas * 7) . " days")));
     $cards = query("SELECT Card_Id, Titulo, Area, Tipo, Ganho, Coluna,
-                           TesteEm, ConcluidoEm
+                           COALESCE(TesteEm, BetaEm) AS EmTesteEm, ConcluidoEm
                     FROM msoft.Dev_Card
                     WHERE Excluido = 0
-                      AND (TesteEm >= ? OR ConcluidoEm >= ?)", [$limite, $limite]);
+                      AND (TesteEm >= ? OR BetaEm >= ? OR ConcluidoEm >= ?)",
+        [$limite, $limite, $limite]);
     $semanas = [];
     foreach ($cards as $c) {
-        foreach (['ConcluidoEm' => 'concluidos', 'TesteEm' => 'emTeste'] as $campo => $grupo) {
+        foreach (['ConcluidoEm' => 'concluidos', 'EmTesteEm' => 'emTeste'] as $campo => $grupo) {
             $d = $c[$campo];
             if (!$d) {
                 continue;
@@ -431,9 +440,9 @@ function devk_para_ppt(string $de, string $ate): array
                            AND ConcluidoEm BETWEEN ? AND ?
                          ORDER BY Area, ConcluidoEm", [$de, $ate]);
     $emTeste = query("SELECT * FROM msoft.Dev_Card
-                      WHERE Excluido = 0 AND Coluna = 'Em Teste'", []);
+                      WHERE Excluido = 0 AND Coluna IN ('Teste Alfa','Teste Beta')", []);
     $pipeline = query("SELECT * FROM msoft.Dev_Card
-                       WHERE Excluido = 0 AND Coluna IN ('Backlog','A Fazer','Em Andamento')
+                       WHERE Excluido = 0 AND Coluna IN ('Backlog','Em Andamento')
                        ORDER BY Coluna, Ordem, Card_Id", []);
     $anexos = [];
     foreach (query('SELECT Anexo_Id, Card_Id, Nome FROM msoft.Dev_CardAnexo') as $a) {

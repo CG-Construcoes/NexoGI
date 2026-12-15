@@ -219,7 +219,7 @@ function devk_ppt_gerar(string $titulo, string $de, string $ate,
     /* ---- em teste ---- */
     $s = $ppt->createSlide();
     ppt_cab($s, 'Em desenvolvimento e teste',
-        'Cards na coluna Em Teste agora', PPT_AMBER);
+        'Cards em teste agora (Alfa e Beta)', PPT_AMBER);
     $linhas = [];
     foreach (array_slice($d['emTeste'], 0, 14) as $c) {
         $linhas[] = [$c['Titulo'], ['bold' => true]];
@@ -234,7 +234,7 @@ function devk_ppt_gerar(string $titulo, string $de, string $ate,
     /* ---- pipeline / a iniciar ---- */
     $s = $ppt->createSlide();
     ppt_cab($s, 'A iniciar — fila de desenvolvimento',
-        'Backlog priorizado, A Fazer e Em Andamento', PPT_NAVY);
+        'Backlog priorizado e Em Andamento', PPT_NAVY);
     $y = 130;
     foreach (array_slice($d['pipeline'], 0, 5) as $c) {
         ppt_rect($s, 50, $y, 330, 88, PPT_NAVY);

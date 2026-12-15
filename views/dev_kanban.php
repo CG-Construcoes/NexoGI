@@ -293,13 +293,13 @@ function cardHtml(c) {
     if (c.Area) chips.push(`<span class="chip">${esc(c.Area)}</span>`);
     if (+c.Anexos > 0) chips.push(`<span class="chip anx">📷 ${c.Anexos}</span>`);
     const stDt = c.Coluna === 'Concluido' ? c.ConcluidoEm
-        : c.Coluna === 'Em Teste' ? c.TesteEm
-        : c.Coluna === 'Em Andamento' ? c.AndamentoEm
-        : c.Coluna === 'A Fazer' ? c.AFazerEm : c.CriadoEm;
+        : c.Coluna === 'Teste Alfa' ? c.TesteEm
+        : c.Coluna === 'Teste Beta' ? c.BetaEm
+        : c.Coluna === 'Em Andamento' ? c.AndamentoEm : c.CriadoEm;
     const stLbl = c.Coluna === 'Concluido' ? 'concluído'
-        : c.Coluna === 'Em Teste' ? 'em teste'
-        : c.Coluna === 'Em Andamento' ? 'em andamento'
-        : c.Coluna === 'A Fazer' ? 'a fazer' : 'criado';
+        : c.Coluna === 'Teste Alfa' ? 'teste alfa'
+        : c.Coluna === 'Teste Beta' ? 'teste beta'
+        : c.Coluna === 'Em Andamento' ? 'em andamento' : 'criado';
     let prazo = '';
     if (c.Prazo) {
         const hoje = new Date().toISOString().substring(0, 10);
@@ -324,7 +324,7 @@ function render() {
         const lista = cards[col] || [];
         const div = document.createElement('div');
         div.className = 'col'; div.dataset.col = col;
-        div.innerHTML = `<h3>${esc(col)} <span class="n">${lista.length}</span></h3>
+        div.innerHTML = `<h3 title="${esc(DKB.descricoes[col] || '')}">${esc(col)} <span class="n">${lista.length}</span></h3>
             <div class="cards">${lista.map(cardHtml).join('')}</div>`;
         div.addEventListener('dragover', e => { e.preventDefault(); div.classList.add('over'); });
         div.addEventListener('dragleave', () => div.classList.remove('over'));
