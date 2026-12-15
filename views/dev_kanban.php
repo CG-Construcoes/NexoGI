@@ -34,7 +34,7 @@
 .dkb .links a:hover {text-decoration:underline}
 /* modal */
 .dkb .mback {position:fixed;inset:0;background:rgba(15,41,66,.45);display:none;
-    align-items:center;justify-content:center;z-index:60;padding:12px}
+    align-items:center;justify-content:center;z-index:1500;padding:12px}
 .dkb .mback.on {display:flex}
 .dkb .modal {background:#fff;border-radius:8px;width:640px;max-width:100%;
     max-height:90vh;overflow:auto;padding:16px 18px;position:relative}
@@ -54,6 +54,9 @@
 .dkb .macao .exc {background:#fff;color:#b91c1c;border-color:#b91c1c;margin-left:auto}
 .dkb .mclose {position:absolute;top:8px;right:10px;border:none;background:none;
     font-size:20px;cursor:pointer;color:#5d7185}
+.dkb .colrow {display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.dkb .colrow label {margin:0}
+.dkb .colrow select {width:auto;min-width:170px}
 .dkb .anexos {display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .dkb .anexos .ax {position:relative}
 .dkb .anexos img {width:110px;height:70px;object-fit:cover;border:1px solid #a8bdd0;
@@ -162,6 +165,10 @@
     <div class="modal">
         <button class="mclose" type="button" id="dkb-mclose">×</button>
         <h3 id="dkb-mtit">Card</h3>
+        <div class="colrow" id="dkb-colrow">
+            <label for="dkb-f-col">Coluna</label>
+            <select id="dkb-f-col"></select>
+        </div>
         <input type="hidden" id="dkb-f-id">
         <label>Título</label>
         <input type="text" id="dkb-f-titulo" maxlength="200">
@@ -447,8 +454,23 @@ const selPrio = document.getElementById('dkb-f-prio');
 selPrio.innerHTML = (DKB.prioridades || ['Media'])
     .map(p => `<option>${esc(p)}</option>`).join('');
 
+/* troca de coluna direto no card */
+const selCol = document.getElementById('dkb-f-col');
+selCol.innerHTML = COLS.map(c => `<option>${esc(c)}</option>`).join('');
+selCol.addEventListener('change', () => {
+    const id = +document.getElementById('dkb-f-id').value;
+    if (!id) return;
+    moverCard(id, selCol.value).then(() => {
+        // reflete a coluna real do card apos a tentativa (reverte se falhou)
+        for (const c of COLS) {
+            if ((cards[c] || []).some(x => +x.Card_Id === id)) { selCol.value = c; break; }
+        }
+    });
+});
+
 document.getElementById('dkb-novo').onclick = () => {
     document.getElementById('dkb-mtit').textContent = 'Novo card';
+    document.getElementById('dkb-colrow').style.display = 'none';
     document.getElementById('dkb-f-id').value = '';
     for (const f of ['titulo','desc','area','resp','ganho','prazo','evento','etq','tarefa'])
         document.getElementById('dkb-f-' + f).value = '';
@@ -469,6 +491,8 @@ async function abrirCard(id) {
     if (!r || !r.ok) { alert(r && r.msg ? r.msg : 'Falha ao abrir o card.'); return; }
     const c = r.card;
     document.getElementById('dkb-mtit').textContent = 'Card #' + c.Card_Id;
+    document.getElementById('dkb-colrow').style.display = '';
+    selCol.value = c.Coluna;
     document.getElementById('dkb-f-id').value = c.Card_Id;
     document.getElementById('dkb-f-titulo').value = c.Titulo || '';
     document.getElementById('dkb-f-desc').value = c.Descricao || '';
@@ -496,6 +520,7 @@ async function abrirCard(id) {
     for (const f of ['titulo','desc','area','resp','ganho','prazo','etq','tipo'])
         document.getElementById('dkb-f-' + f).disabled = !EDIT;
     selPrio.disabled = !EDIT;
+    selCol.disabled = !EDIT || +c.Arquivado > 0;
     document.getElementById('dkb-salvar').style.display = EDIT ? '' : 'none';
     mb.classList.add('on');
 }
