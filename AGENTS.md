@@ -1285,6 +1285,10 @@ quando `$sec['id'] === 'despesas'`.
 - Para promover uma tela dev a definitiva: tirar `'beta'` do item, remover
   `exigir_beta()` do case e registrar o slug em `$ROTAS_TELA` (permissao por
   grupo normal).
+- **Promovidas**: `dev-insumos` → `/insumos` (Suprimentos > Cadastros),
+  `dev-avaliacao` → `/avaliacao-fornecedores` (Suprimentos > Relatórios,
+  2026-12-15) — rota antiga redireciona, banner beta removido, usuarios
+  nao-admin precisam da tela atribuida por grupo.
 
 ## Mapa de telas gerado (2026-12-04)
 - `php scripts/gerar_mapa_telas.php` gera `docs/MAPA_TELAS.md`: para cada rota
