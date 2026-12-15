@@ -154,7 +154,7 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <?php if (empty($doc['temXml']) && !$lst): ?><span class="rar-note">Sem anexos digitalizados neste documento.</span><?php endif; ?>
 </div>
 <?php endforeach; ?>
-<div class="rar-tools" style="margin-top:10px"><?php foreach (['Pedido','Medições','Solicitação'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?><button type="button" id="rar-btn-obs" title="Incluir/alterar a observação do AR">Obs. AR</button><button type="button" id="rar-btn-aval" title="Incluir/alterar a avaliação do fornecedor desta entrega">Qualidade</button><button type="button" id="rar-btn-classif" title="Classificação orçamentária dos itens do documento">Classificação</button><?php foreach (['Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
+<div class="rar-tools" style="margin-top:10px"><?php foreach (['Pedido','Medições','Solicitação'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?><button type="button" id="rar-btn-obs" title="Incluir/alterar a observação do AR">Obs. AR</button><button type="button" id="rar-btn-classif" title="Ver a classificação orçamentária dos itens do documento">Classificação</button><?php foreach (['Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
 <div class="rar-confirm"><button type="button" disabled>Confirmar</button><button type="button" disabled>Cancelar</button></div>
 </footer>
 </div>
@@ -363,22 +363,13 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 </div>
 <div class="rar-modal-actions"><button type="button" id="rar-obs-salvar">Confirmar</button><button type="button" id="rar-obs-fechar">Cancelar</button></div>
 </dialog>
-<dialog id="rar-aval-modal" class="rar-modal" aria-labelledby="rar-aval-titulo">
-<h2 id="rar-aval-titulo">Avaliação do fornecedor — Doc. <span id="rar-aval-doc"></span></h2>
-<div class="rar-modal-body">
-<div id="rar-aval-itens" style="overflow:auto;max-height:40vh"></div>
-<label style="margin-top:10px;display:block">Observação da avaliação<textarea id="rar-aval-obs" rows="4" style="width:100%;box-sizing:border-box" maxlength="128"></textarea></label>
-<p class="rar-note" id="rar-aval-status" role="status"></p>
-</div>
-<div class="rar-modal-actions"><button type="button" id="rar-aval-salvar">Confirmar</button><button type="button" id="rar-aval-fechar">Cancelar</button></div>
-</dialog>
 <dialog id="rar-cls-modal" class="rar-modal" aria-labelledby="rar-cls-titulo" style="max-width:980px">
 <h2 id="rar-cls-titulo">Classificação do Item — Doc. <span id="rar-cls-doc"></span></h2>
 <div class="rar-modal-body">
 <div id="rar-cls-itens" style="overflow:auto;max-height:55vh"></div>
 <p class="rar-note" id="rar-cls-status" role="status"></p>
 </div>
-<div class="rar-modal-actions"><button type="button" id="rar-cls-salvar">Confirmar</button><button type="button" id="rar-cls-fechar">Cancelar</button></div>
+<div class="rar-modal-actions"><button type="button" id="rar-cls-fechar">Fechar</button></div>
 </dialog>
 <script>
 (function () {
@@ -417,82 +408,7 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             })
             .catch(function (e) { st.textContent = e.message; });
     });
-    /* ---- Qualidade (avaliacao do fornecedor) ---- */
-    var dlgAval = document.getElementById('rar-aval-modal');
-    var avalEnt = '';
-    document.getElementById('rar-btn-aval').addEventListener('click', function () {
-        var ent = docSel();
-        if (!ent) { return; }
-        avalEnt = ent;
-        document.getElementById('rar-aval-doc').textContent = ent;
-        var st = document.getElementById('rar-aval-status');
-        st.textContent = 'Carregando…';
-        document.getElementById('rar-aval-itens').innerHTML = '';
-        document.getElementById('rar-aval-obs').value = '';
-        dlgAval.showModal();
-        fetch('ar-aval-get?base=' + encodeURIComponent(BASE) + '&ent=' + encodeURIComponent(ent))
-            .then(function (r) { return r.json(); })
-            .then(function (d) {
-                if (!d.ok) { throw new Error(d.erro || 'Falha na consulta.'); }
-                var h = '<table class="tabela"><thead><tr><th>Item</th><th>Descrição</th>'
-                    + '<th style="width:90px">Pontuação</th></tr></thead><tbody>';
-                d.itens.forEach(function (i) {
-                    h += '<tr><td>' + esc(i.txt || i.cod) + '</td><td>' + esc(i.descr) + '</td>'
-                        + '<td><input type="number" min="0" max="10" step="0.5" data-cod="'
-                        + esc(i.cod) + '" value="' + (i.pont == null ? '' : i.pont)
-                        + '" style="width:70px"></td></tr>';
-                });
-                h += '</tbody></table>';
-                if (!d.itens.length) { h = '<p class="rar-note">Documento sem itens de avaliação.</p>'; }
-                document.getElementById('rar-aval-itens').innerHTML = h;
-                document.getElementById('rar-aval-obs').value = d.obs || '';
-                st.textContent = '';
-            })
-            .catch(function (e) { st.textContent = e.message; });
-    });
-    document.getElementById('rar-aval-fechar').addEventListener('click', function () { dlgAval.close(); });
-    document.getElementById('rar-aval-salvar').addEventListener('click', function () {
-        var st = document.getElementById('rar-aval-status');
-        var itens = {};
-        document.querySelectorAll('#rar-aval-itens input[data-cod]').forEach(function (i) {
-            itens[i.dataset.cod] = i.value;
-        });
-        var obs = document.getElementById('rar-aval-obs').value;
-        st.textContent = 'Salvando…';
-        fetch('ar/aval', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({base: BASE, ent: avalEnt, obs: obs, itens: itens, csrf: CSRF})})
-            .then(function (r) { return r.json(); })
-            .then(function (d) {
-                if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
-                var panel = document.querySelector('.rar-aval-view[data-rar-panel="' + avalEnt + '"]');
-                if (panel) {
-                    var soma = 0, somaPeso = 0;
-                    panel.querySelectorAll('.rar-aval-pont').forEach(function (td) {
-                        var v = itens[td.dataset.cod];
-                        if (v === '' || v == null) {
-                            v = td.textContent.replace(/\./g, '').replace(',', '.');
-                        }
-                        var f = parseFloat(v);
-                        if (isNaN(f)) { return; }
-                        td.textContent = f.toLocaleString('pt-BR',
-                            {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                        var ps = parseFloat(td.dataset.peso) || 0;
-                        soma += f * ps; somaPeso += ps;
-                    });
-                    var notaEl = panel.querySelector('.rar-aval-nota');
-                    if (notaEl && somaPeso > 0) {
-                        notaEl.textContent = (Math.round(soma / somaPeso * 100) / 100)
-                            .toLocaleString('pt-BR',
-                                {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                    }
-                    var obsEl = panel.querySelector('.rar-aval-txt');
-                    if (obsEl) { obsEl.textContent = obs; }
-                }
-                dlgAval.close();
-            })
-            .catch(function (e) { st.textContent = e.message; });
-    });
-    /* ---- Classificacao orcamentaria dos itens ---- */
+    /* ---- Classificacao orcamentaria dos itens (somente leitura nesta tela) ---- */
     var dlgCls = document.getElementById('rar-cls-modal');
     var clsEnt = '';
     var CLS = null;
@@ -570,21 +486,13 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
         var tb = div.querySelector('table.cls-apl tbody');
         var tr = document.createElement('tr');
         tr.innerHTML = '<td></td>'
-            + '<td><select class="cls-cen" style="min-width:110px">' + clsCenOpts(ap ? ap.codc : null) + '</select></td>'
+            + '<td><select class="cls-cen" style="min-width:110px" disabled>' + clsCenOpts(ap ? ap.codc : null) + '</select></td>'
             + '<td class="cls-cen-nome"></td>'
-            + '<td><input type="number" class="cls-perc" step="0.01" min="0" max="100" style="width:80px" value="' + (ap && ap.perc != null ? ap.perc : '') + '"></td>'
-            + '<td><input type="number" class="cls-val" step="0.01" min="0" style="width:110px" value="' + (ap && ap.valor != null ? ap.valor : '') + '"></td>'
-            + '<td><button type="button" class="cls-del" title="Remover centro">×</button></td>';
+            + '<td><input type="number" class="cls-perc" step="0.01" min="0" max="100" style="width:80px" value="' + (ap && ap.perc != null ? ap.perc : '') + '" readonly></td>'
+            + '<td><input type="number" class="cls-val" step="0.01" min="0" style="width:110px" value="' + (ap && ap.valor != null ? ap.valor : '') + '" readonly></td>'
+            + '<td></td>';
         tb.appendChild(tr);
         clsCenNome(tr);
-        tr.querySelector('select.cls-cen').addEventListener('change', function () { clsCenNome(tr); });
-        tr.querySelector('.cls-perc').addEventListener('input', function () { clsTotais(div); });
-        tr.querySelector('.cls-val').addEventListener('input', function () { clsTotais(div); });
-        tr.querySelector('.cls-del').addEventListener('click', function () {
-            tr.remove();
-            clsSeqs(div);
-            clsTotais(div);
-        });
     }
     function clsItemBlock(i) {
         var div = document.createElement('div');
@@ -597,34 +505,20 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
             + '<label style="width:170px;min-width:170px;font-size:12px">Assunto</label>'
             + '<input class="cls-ass-cod" readonly style="width:70px;min-width:70px;text-align:right">'
-            + '<select class="cls-ass" style="flex:1">' + clsOpts(CLS.assuntos, i.assunto) + '</select></div>'
+            + '<select class="cls-ass" style="flex:1" disabled>' + clsOpts(CLS.assuntos, i.assunto) + '</select></div>'
             + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
             + '<label style="width:170px;min-width:170px;font-size:12px">Grupo Orçamentário</label>'
             + '<input class="cls-go-cod" readonly style="width:70px;min-width:70px;text-align:right">'
-            + '<select class="cls-go" style="flex:1"></select></div>'
+            + '<select class="cls-go" style="flex:1" disabled></select></div>'
             + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
             + '<label style="width:170px;min-width:170px;font-size:12px">SubGrupo Orçamentário</label>'
             + '<input class="cls-sub-cod" readonly style="width:70px;min-width:70px;text-align:right">'
-            + '<select class="cls-sub" style="flex:1"></select></div>'
+            + '<select class="cls-sub" style="flex:1" disabled></select></div>'
             + '</div>'
             + '<div class="rar-grid"><table class="tabela cls-apl"><thead><tr>'
             + '<th>Item</th><th>Centro</th><th>Nome do Centro de Negócio</th><th>%</th><th>Valor</th><th></th>'
             + '</tr></thead><tbody></tbody><tfoot><tr><th colspan="3">Total</th>'
-            + '<th class="cls-tot-perc col-valor"></th><th class="cls-tot-val col-valor"></th><th></th></tr></tfoot></table></div>'
-            + '<button type="button" class="cls-add" style="margin-top:6px">+ Centro</button>';
-        div.querySelector('select.cls-ass').addEventListener('change', function () {
-            clsSyncCod(div, 'cls-ass', this.value);
-            clsFillGo(div);
-        });
-        div.querySelector('select.cls-go').addEventListener('change', function () { clsFillSub(div); });
-        div.querySelector('select.cls-sub').addEventListener('change', function () {
-            clsSyncCod(div, 'cls-sub', this.value);
-        });
-        div.querySelector('.cls-add').addEventListener('click', function () {
-            clsAplRow(div, null);
-            clsSeqs(div);
-            clsTotais(div);
-        });
+            + '<th class="cls-tot-perc col-valor"></th><th class="cls-tot-val col-valor"></th><th></th></tr></tfoot></table></div>';
         clsSyncCod(div, 'cls-ass', i.assunto || '');
         clsFillGo(div);
         div.querySelector('select.cls-go').value = i.go || '';
@@ -661,38 +555,5 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             .catch(function (e) { st.textContent = e.message; });
     });
     document.getElementById('rar-cls-fechar').addEventListener('click', function () { dlgCls.close(); });
-    document.getElementById('rar-cls-salvar').addEventListener('click', function () {
-        var st = document.getElementById('rar-cls-status');
-        var itens = [];
-        document.querySelectorAll('#rar-cls-itens .rar-cls-item').forEach(function (div) {
-            var apl = [];
-            div.querySelectorAll('table.cls-apl tbody tr').forEach(function (tr) {
-                var opt = tr.querySelector('select.cls-cen');
-                var o = opt.options[opt.selectedIndex];
-                apl.push({
-                    emp: o ? o.dataset.e : '', fil: o ? o.dataset.f : '',
-                    cc: o ? o.dataset.c : '',
-                    perc: tr.querySelector('.cls-perc').value,
-                    valor: tr.querySelector('.cls-val').value
-                });
-            });
-            itens.push({
-                entItem: parseInt(div.dataset.entitem, 10),
-                assunto: div.querySelector('select.cls-ass').value,
-                go: div.querySelector('select.cls-go').value,
-                subgo: div.querySelector('select.cls-sub').value,
-                apl: apl
-            });
-        });
-        st.textContent = 'Salvando…';
-        fetch('ar/classif', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({base: BASE, ent: clsEnt, itens: itens, csrf: CSRF})})
-            .then(function (r) { return r.json(); })
-            .then(function (d) {
-                if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
-                dlgCls.close();
-            })
-            .catch(function (e) { st.textContent = e.message; });
-    });
 })();
 </script>
