@@ -1,5 +1,5 @@
 <?php
-/** Avaliação de Fornecedores — Tela em desenvolvimento (somente leitura). */
+/** Avaliação de Fornecedores — consulta (somente leitura). */
 $fmtD = fn(?string $d): string => $d ? date('d/m/Y', strtotime(substr($d, 0, 10))) : '-';
 $fmtV = fn($v): string => $v === null ? '-' : number_format((float) $v, 2, ',', '.');
 $fmtN = fn($v, $d = 2): string => $v === null ? '-' : number_format((float) $v, $d, ',', '.');
@@ -7,13 +7,11 @@ $abas = ['avaliadas' => 'Avaliados', 'pendentes' => 'Pendentes de avaliação', 
 ?>
 <div class="pedidos-coluna">
 
-<div class="dev-aviso">🧪 Tela em desenvolvimento — funcionalidade em validação, acesso restrito.</div>
-
 <div class="col-abas">
     <?php foreach ($abas as $k => $rot):
         $qs = http_build_query(['base' => $base, 'aba' => $k]
             + array_filter(['di' => $f['di'], 'df' => $f['df'], 'forn' => $f['forn'], 'centro' => $f['centro']])); ?>
-        <a class="col-aba <?= $f['aba'] === $k ? 'ativa' : '' ?>" href="<?= url('dev-avaliacao?' . $qs) ?>"><?= e($rot) ?></a>
+        <a class="col-aba <?= $f['aba'] === $k ? 'ativa' : '' ?>" href="<?= url('avaliacao-fornecedores?' . $qs) ?>"><?= e($rot) ?></a>
     <?php endforeach; ?>
 </div>
 

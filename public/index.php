@@ -13,6 +13,8 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $ROTAS_TELA = [
     'insumos' => 'insumos',
     'dev-insumos' => 'insumos',
+    'avaliacao-fornecedores' => 'avaliacao-fornecedores',
+    'dev-avaliacao' => 'avaliacao-fornecedores',
     'ins-imagem' => 'insumos',
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
@@ -3127,7 +3129,11 @@ switch ($rota) {
         break;
 
     case 'dev-avaliacao':
-        exigir_beta();
+        // rota antiga (grupo Em Desenvolvimento) -> tela promovida
+        redirecionar('avaliacao-fornecedores' . ($_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : ''));
+
+    case 'avaliacao-fornecedores':
+        exigir_login();
         $base = dev_base();
         $f = dev_aval_filtros();
         $docs = $pendentes = $ranking = [];
@@ -3143,8 +3149,8 @@ switch ($rota) {
             $ranking = dev_aval_ranking($base, $f);
         }
         render('dev_avaliacao', [
-            'titulo' => 'Avaliação de Fornecedores - Tela em desenvolvimento',
-            'active' => 'dev-avaliacao', 'base' => $base, 'f' => $f,
+            'titulo' => 'Avaliação de Fornecedores',
+            'active' => 'avaliacao-fornecedores', 'base' => $base, 'f' => $f,
             'docs' => $docs, 'pendentes' => $pendentes, 'ranking' => $ranking,
         ]);
         break;
