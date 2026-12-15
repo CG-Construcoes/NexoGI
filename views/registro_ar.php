@@ -129,17 +129,19 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <?php if (!$parcelas): ?><tr><td colspan="8">Nenhuma parcela para exibir.</td></tr><?php endif; ?>
 </tbody><tfoot><tr><th colspan="6">Total</th><th class="col-valor"><?= e($fmt(array_sum(array_column($parcelas, 'TitaPag_Valor')))) ?></th><th></th></tr></tfoot></table></div></div>
 <?php endforeach; ?></section>
-<footer class="rar-footer">
-<p><strong>Obs. AR:</strong> <span id="rar-obs-txt"><?= e(trim((string) ($cab['AR_Observacao'] ?? ''))) ?></span></p>
+<section class="rar-section"><h2>Observação da AR</h2>
+<p style="padding:6px 10px"><span id="rar-obs-txt"><?= e(trim((string) ($cab['AR_Observacao'] ?? ''))) ?></span></p></section>
+<section class="rar-section"><h2>Qualificação do Fornecedor</h2>
 <?php $avals = $ar['avals'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero']; $it = $avals[$n] ?? []; ?>
 <div class="rar-aval-view" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>
-<p style="margin:6px 0"><strong>Qualificação do fornecedor</strong><?php if ($doc['Ent_PontuacaoAvaliacao'] !== null): ?> — Pontuação: <strong class="rar-aval-nota"><?= e($fmt($doc['Ent_PontuacaoAvaliacao'])) ?></strong><?php else: ?> — <span class="rar-aval-nota">sem pontuação</span><?php endif; ?></p>
-<?php if ($it): ?><div class="rar-grid"><table class="tabela"><thead><tr><th>Item</th><th>Descrição</th><th>Peso</th><th>Pontuação</th></tr></thead><tbody>
-<?php foreach ($it as $i): ?><tr><td><?= e(trim((string) $i['txt']) !== '' ? $i['txt'] : $i['cod']) ?></td><td><?= e($i['descr']) ?></td><td class="col-valor"><?= e($fmt($i['peso'])) ?></td><td class="col-valor rar-aval-pont" data-cod="<?= e($i['cod']) ?>" data-peso="<?= e((string) $i['peso']) ?>"><?= e($fmt($i['pont'])) ?></td></tr><?php endforeach; ?>
+<p class="rar-note" style="padding:6px 10px">Pontuação da entrega: <strong class="rar-aval-nota"><?= $doc['Ent_PontuacaoAvaliacao'] !== null ? e($fmt($doc['Ent_PontuacaoAvaliacao'])) : 'sem pontuação registrada' ?></strong></p>
+<?php if ($it): ?><div class="rar-grid"><table class="tabela"><thead><tr><th>Item</th><th>Descrição</th><th>Pontuação</th></tr></thead><tbody>
+<?php foreach ($it as $i): ?><tr><td><?= e(trim((string) $i['txt']) !== '' ? $i['txt'] : $i['cod']) ?></td><td><?= e($i['descr']) ?></td><td class="col-valor rar-aval-pont" data-cod="<?= e($i['cod']) ?>" data-peso="<?= e((string) $i['peso']) ?>"><?= e($fmt($i['pont'])) ?></td></tr><?php endforeach; ?>
 </tbody></table></div><?php else: ?><p class="rar-note">Documento sem avaliação registrada.</p><?php endif; ?>
-<p class="rar-note"><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p>
+<p class="rar-note" style="padding:6px 10px"><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p>
 </div>
-<?php endforeach; ?>
+<?php endforeach; ?></section>
+<footer class="rar-footer">
 <?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>Criado por: <?= e($doc['Audit_Insert_UserName']) ?> — <?= e(data_br((string) $doc['Audit_Insert_Date'], true)) ?> | Última alteração: <?= e($doc['Audit_UserName']) ?> — <?= e(data_br((string) $doc['Audit_LastChange'], true)) ?></p><?php endforeach; ?>
 <?php $anexos = $ar['anexos'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero'];
     $lst = $anexos[$n] ?? []; ?>
