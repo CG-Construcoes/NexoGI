@@ -92,6 +92,9 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
   vao para `Misrain/meu-ambiente` (branch de trabalho); o usuario cria branches
   e faz merge/PR manualmente pelo site do GitHub.
 - Nao criar branches novas sem autorizacao.
+- **2026-12-17**: no clone `C:\Users\Rodrigo\Documents\NexoGI`, usar
+  `rodrigo/meu-ambiente` como branch de trabalho padrao; nunca fazer push direto
+  na `main` sem pedido explicito.
 
 ## Acesso por e-mail, senha e permissoes (2026-09-30)
 - Rota `/acesso` ("Primeiro acesso ou esqueci a senha", link no login): resposta sempre neutra
