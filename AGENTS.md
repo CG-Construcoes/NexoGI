@@ -95,6 +95,10 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
 - **2026-12-17**: no clone `C:\Users\Rodrigo\Documents\NexoGI`, usar
   `rodrigo/meu-ambiente` como branch de trabalho padrao; nunca fazer push direto
   na `main` sem pedido explicito.
+- **Fluxo obrigatorio ao final de toda feature**: commitar na branch
+  `rodrigo/meu-ambiente`, fazer push para o repositorio remoto e abrir um Pull
+  Request dessa branch para a `main`. Nao mergear o PR; o usuario revisa e faz
+  o merge manualmente pelo GitHub.
 
 ## Acesso por e-mail, senha e permissoes (2026-09-30)
 - Rota `/acesso` ("Primeiro acesso ou esqueci a senha", link no login): resposta sempre neutra
