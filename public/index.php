@@ -80,6 +80,7 @@ $ROTAS_TELA = [
     'matriz-prioridades' => 'matriz-prioridades',
     'followup-solicitacoes' => 'followup-solicitacoes',
     'medicoes' => 'medicoes',
+    'projetos' => 'projetos',
     'contas-pagar' => 'contas-pagar',
     'agenda-pagamentos' => 'agenda-pagamentos',
     'agenda-pagamentos/col-order' => 'agenda-pagamentos',
@@ -2983,6 +2984,50 @@ switch ($rota) {
             'nucleos' => $nucleos, 'agentes' => $agentes,
             'dados' => $dados, 'erro' => $erro]);
         break;
+
+    case 'projetos':
+        // Ficha de cadastro de Projetos (replica da tela frEngProjetos do
+        // ERP, somente leitura). A lupa do Projeto ID abre a Consulta de
+        // Projetos (rota consulta-projetos; SELECT de traces/Tela de Projetos).
+        exigir_login();
+        $base = dev_base();
+        $proj = (int) ($_GET['projeto'] ?? 0);
+        $ficha = $proj > 0 ? proj_ficha(banco_da_base($base), $proj) : null;
+        render('projetos', [
+            'titulo' => 'Cadastro de Projetos',
+            'active' => 'projetos', 'base' => $base,
+            'proj' => $proj, 'ficha' => $ficha,
+            'naoAchou' => $proj > 0 && !$ficha,
+        ]);
+        break;
+
+    case 'consulta-projetos':
+        // Subconsulta padrao de Projetos (dialogo frEngProjetos_S do ERP).
+        exigir_login_json();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+            ? $_GET['base'] : 'CONV';
+        try {
+            if (($_GET['opcoes'] ?? '') === '1') {
+                echo json_encode(['ok' => true, 'opcoes' => [
+                    $base => ['empresas' => proj_empresas(banco_da_base($base))],
+                ]], JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            $f = [];
+            foreach (['empresa', 'nome', 'codigo'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            echo json_encode(['ok' => true,
+                'linhas' => proj_buscar(banco_da_base($base), $f)],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
 
     /* ---- Telas "Em Desenvolvimento" (beta: ver auth.php exigir_beta) ---- */
 
