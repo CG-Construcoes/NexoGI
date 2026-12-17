@@ -94,9 +94,15 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
   1xx validacao de entrada, 2xx fila/registro, 3xx XML/importacao,
   4xx consulta, 5xx gravacao.
 
-## Fluxo Git (2026-10-14)
-- Repositorio local = `H:\Meu Drive\Msoft-PHP` (o git pull/commit/push roda aqui;
-  /var/www/msoft NAO e um repo — o backup ps1 espelha WSL -> Drive).
+## Fluxo Git (atualizado 2026-12-17)
+- Repositorio local = `C:\Users\Usuario\Documents\NexoGI` (o git pull/commit/push
+  roda aqui; /var/www/msoft NAO e um repo — arquivos editados sao copiados
+  para la via staging em `C:\Temp\kb`).
+- **O espelho `H:\Meu Drive\Msoft-PHP` foi APOSENTADO em 2026-12-17** — o Google
+  Drive corrompia o `.git` (desktop.ini dentro de refs/) e causava divergencias
+  de sync. Nao editar/commitar mais por la; se precisar de algo antigo, ele ainda
+  existe somente como copia de leitura.
+- `desktop.ini` esta no `.gitignore` (residuo do Drive entrava nos commits).
 - **NUNCA fazer push direto na `main`** sem pedido explicito do usuario. Commits
   vao para `Misrain/meu-ambiente` (branch de trabalho); o usuario cria branches
   e faz merge/PR manualmente pelo site do GitHub.
