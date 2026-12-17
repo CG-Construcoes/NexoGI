@@ -135,6 +135,7 @@ require ROOT . '/app/ar_foto.php';
 require ROOT . '/app/registro_ar_gravar.php';
 require ROOT . '/app/nfe_sefaz.php';
 require ROOT . '/app/consultas.php';
+require ROOT . '/app/projetos.php';
 require ROOT . '/app/dev.php';
 require ROOT . '/app/dev_insumos.php';
 require ROOT . '/app/dev_plano.php';

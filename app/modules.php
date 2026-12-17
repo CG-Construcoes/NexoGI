@@ -12,6 +12,9 @@ const MODULES = [
         ['nome' => 'Previsões', 'itens' => [
             ['slug' => 'medicoes', 'nome' => 'Medições', 'pronto' => true],
         ]],
+        ['nome' => 'Projeto', 'itens' => [
+            ['slug' => 'projetos', 'nome' => 'Cadastro de Projetos', 'pronto' => true],
+        ]],
     ]],
     ['nome' => 'Estoque',       'icone' => '📦', 'itens' => []],
     ['nome' => 'Financeiro',    'icone' => '💰', 'itens' => [
