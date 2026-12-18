@@ -2752,47 +2752,142 @@ switch ($rota) {
         break;
 
     case 'projetos':
-        // Ficha de cadastro de Projetos (replica da tela frEngProjetos do
-        // ERP, somente leitura). A lupa do Projeto ID abre a Consulta de
-        // Projetos (rota consulta-projetos; SELECT de traces/Tela de Projetos).
+        // Cadastro de Projetos. Tres modos:
+        //   ?base=X&projeto=N  -> projeto legado do ERP, ficha somente leitura
+        //   ?id=N              -> projeto NexoGI (CGGestao), editavel
+        //   (sem parametros)   -> projeto novo em branco, editavel
         exigir_login();
+        if ($metodo === 'POST') {
+            if (!csrf_valido()) {
+                throw new RuntimeException('[SEG-001] CSRF inválido — recarregue a tela.');
+            }
+            $idPost = (int) ($_POST['id'] ?? 0);
+            exigir_tela('projetos', $idPost > 0 ? 'alterar' : 'inserir');
+            $d = $_POST;
+            foreach (['centros', 'elementos', 'baselines'] as $grade) {
+                $d[$grade] = json_decode((string) ($_POST[$grade . '_json'] ?? '[]'), true) ?: [];
+            }
+            try {
+                $id = proj_salvar($d, (string) ($_SESSION['usuario'] ?? ''));
+                definir_aviso('Projeto gravado com sucesso.');
+                redirecionar('projetos?id=' . $id);
+            } catch (Throwable $t) {
+                definir_aviso($t->getMessage());
+                redirecionar('projetos' . ($idPost > 0 ? '?id=' . $idPost : ''));
+            }
+        }
         $base = dev_base();
         $proj = (int) ($_GET['projeto'] ?? 0);
-        $ficha = $proj > 0 ? proj_ficha(banco_da_base($base), $proj) : null;
+        $id = (int) ($_GET['id'] ?? 0);
+        $ficha = null;
+        $novo = null;
+        $modo = 'novo';
+        if ($proj > 0) {
+            $modo = 'legado';
+            $ficha = proj_ficha(banco_da_base($base), $proj);
+        } elseif ($id > 0) {
+            $novo = proj_novo_get($id);
+            $modo = $novo ? 'editar' : 'novo';
+        }
         render('projetos', [
             'titulo' => 'Cadastro de Projetos',
             'active' => 'projetos', 'base' => $base,
             'proj' => $proj, 'ficha' => $ficha,
-            'naoAchou' => $proj > 0 && !$ficha,
+            'naoAchou' => ($proj > 0 && !$ficha) || ($id > 0 && !$novo),
+            'modo' => $modo, 'novo' => $novo, 'id' => $id,
+            'opcoes' => $modo !== 'legado' ? proj_opcoes_ficha() : [],
+            'metodologias' => proj_metodologias(),
+            'podeInserir' => usuario_pode('projetos', 'inserir'),
+            'podeAlterar' => usuario_pode('projetos', 'alterar'),
         ]);
         break;
 
     case 'consulta-projetos':
-        // Subconsulta padrao de Projetos (dialogo frEngProjetos_S do ERP).
+        // Consulta unificada: projetos NexoGI (CGGestao, editaveis) + projetos
+        // legados das duas bases ERP (somente leitura). Coluna 'origem' marca
+        // cada linha: 'NexoGI' | 'CONV' | 'MGA'.
         exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
-        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
-            ? $_GET['base'] : 'CONV';
         try {
             if (($_GET['opcoes'] ?? '') === '1') {
-                echo json_encode(['ok' => true, 'opcoes' => [
-                    $base => ['empresas' => proj_empresas(banco_da_base($base))],
-                ]], JSON_INVALID_UTF8_SUBSTITUTE);
+                $emps = [];
+                foreach (['CONV', 'MGA'] as $b) {
+                    try {
+                        foreach (proj_empresas(banco_da_base($b)) as $em) {
+                            $emps[$em['cod']] = $em;
+                        }
+                    } catch (Throwable $e2) { /* base fora do ar: ignora */ }
+                }
+                echo json_encode(['ok' => true,
+                    'empresas' => array_values($emps)], JSON_INVALID_UTF8_SUBSTITUTE);
                 exit;
             }
             $f = [];
             foreach (['empresa', 'nome', 'codigo'] as $c) {
                 $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
             }
-            echo json_encode(['ok' => true,
-                'linhas' => proj_buscar(banco_da_base($base), $f)],
-                JSON_INVALID_UTF8_SUBSTITUTE);
+            $linhas = [];
+            if (($f['empresa'] ?? '') === '') {
+                foreach (proj_novo_buscar($f) as $n) {
+                    $linhas[] = [
+                        'origem' => 'NexoGI', 'id' => (int) $n['Proj_Id'],
+                        'base' => '', 'projeto' => 0,
+                        'Proj_Cod' => 'N' . $n['Proj_Id'],
+                        'Proj_Nome' => $n['Proj_Nome'],
+                        'EmpresaFilial' => '', 'Proj_Tipo' => proj_tipo_novo($n['Proj_Tipo']),
+                        'Proj_Edital' => $n['Proj_Edital'],
+                        'Cli_Cod' => $n['Cli_Cod'], 'Cli_Nome' => $n['Cli_Nome'],
+                        'Centro' => '', 'Proj_Ativo' => $n['Proj_Ativo'],
+                    ];
+                }
+            }
+            foreach (['CONV', 'MGA'] as $b) {
+                try {
+                    foreach (proj_buscar(banco_da_base($b), $f) as $l) {
+                        $linhas[] = [
+                            'origem' => $b, 'id' => 0,
+                            'base' => $b, 'projeto' => (int) $l['Proj_Cod'],
+                            'Proj_Cod' => (string) $l['Proj_Cod'],
+                            'Proj_Nome' => $l['Proj_Nome'],
+                            'EmpresaFilial' => trim(($l['Empresa_Cod'] ?? '') . '/' . ($l['Filial_Cod'] ?? '')),
+                            'Proj_Tipo' => proj_tipo($l['Proj_Tipo'] ?? ''),
+                            'Proj_Edital' => $l['Proj_Edital'],
+                            'Cli_Cod' => $l['Cli_Cod'], 'Cli_Nome' => $l['Cli_Nome'],
+                            'Centro' => trim(($l['Centro_Cod'] ?? '') . ' ' . ($l['Centro_Nome'] ?? '')),
+                            'Proj_Ativo' => $l['Proj_Ativo'],
+                        ];
+                    }
+                } catch (Throwable $e3) { /* base fora do ar: ignora */ }
+            }
+            usort($linhas, fn($a, $b) => strnatcasecmp($a['Proj_Nome'], $b['Proj_Nome']));
+            echo json_encode(['ok' => true, 'linhas' => $linhas], JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (Throwable $t) {
             http_response_code(400);
             echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
                 JSON_INVALID_UTF8_SUBSTITUTE);
         }
+        exit;
+
+    case 'consulta-centros-proj':
+        // Pesquisa de centros de negocio nas DUAS bases ERP (multi-selecao
+        // dos blocos da ficha editavel). ?termo=
+        exigir_login_json();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['ok' => true,
+            'linhas' => proj_centros_buscar((string) ($_GET['termo'] ?? ''))],
+            JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+
+    case 'consulta-clientes-proj':
+        // Pesquisa de clientes nas duas bases ERP (lupa do campo Cliente).
+        exigir_login_json();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['ok' => true,
+            'linhas' => proj_clientes_buscar((string) ($_GET['termo'] ?? ''))],
+            JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
 
     /* ---- Telas "Em Desenvolvimento" (beta: ver auth.php exigir_beta) ---- */
