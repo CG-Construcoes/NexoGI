@@ -207,10 +207,25 @@ function pedido_detalhe(string $base, string $pedidoNum, ?string $banco = null,
         RTRIM(p.CodigoLocalPrestacao) AS CodigoLocalPrestacao,
         p.Instrucao_Data, RTRIM(p.Usuario_Instrucao) AS Autorizante,
         p.Pedido_DescPed, p.Pedido_FreteTotal,
+        p.PedForn_PrazoDias, p.PedForn_PrazoPerc, p.PedForn_PrazoFora,
+        p.PedForn_PrazoInicio, p.PedForn_NumParc, p.PedForn_UsaDiaFixo,
+        p.PedForn_DiaFixo, p.PedForn_AjustaParaSexta, p.PedForn_CTR,
+        p.PedForn_DataEntrega, p.Pedido_PrevDataEnt, p.Pedido_PrevNumEnt,
+        p.Pedido_PrevPeriod, p.Pedido_PrevUsaPeriodMes, p.Pedido_EmpenhoPorItem,
+        p.Pedido_ClassDocCondForn,
+        p.EspTit_Cod, RTRIM(et.EspTit_Titulo) AS EspTit_Titulo,
+        p.CreCom_Seq, RTRIM(com.CreCom_Contato) AS Contato,
+        p.Frete_Cre_Cod, RTRIM(cf.Cre_RazSoc) AS Transportador,
+        p.FretePeso, p.FretePeso_Unid_Cod, p.FretePeso_PrUnit, p.FretePeso_Valor,
+        RTRIM(CAST(p.Pedido_ObservacaoCondForn AS varchar(8000))) AS ObsCondForn,
         RTRIM(p.Audit_Insert_UserName) AS CriadoPor, p.Audit_Insert_Date AS CriadoEm,
         RTRIM(p.Audit_UserName) AS AlteradoPor, p.Audit_LastChange AS AlteradoEm
     FROM dbo.Pedido p
     LEFT JOIN dbo.Credor c ON c.Cre_Cod = p.Cre_Cod
+    LEFT JOIN dbo.Especie_de_Titulos_aPagar et ON et.EspTit_Cod = p.EspTit_Cod
+    LEFT JOIN dbo.CredorComunicacao com
+        ON com.Cre_Cod = p.Cre_Cod AND com.CreCom_Seq = p.CreCom_Seq
+    LEFT JOIN dbo.Credor cf ON cf.Cre_Cod = p.Frete_Cre_Cod
     LEFT JOIN dbo.Municipios mf ON mf.Municipio_Cod = c.Municipio_Cod
     LEFT JOIN dbo.Centro_de_Custo cc
         ON cc.Empresa_Cod = p.Empresa_Cod AND cc.Filial_Cod = p.Filial_Cod AND cc.Centro_Cod = p.Centro_Cod
@@ -227,7 +242,7 @@ function pedido_detalhe(string $base, string $pedidoNum, ?string $banco = null,
 
     $itens = query("
     SELECT
-        pi.PedItem_Item,
+        pi.PedItem_Numero, pi.PedItem_Item,
         Solicitacao_ID = RTRIM(LTRIM(CONVERT(char(8), s.Solic_CentroNumero))) + '/' + RTRIM(sci.SolicItem_Item),
         sci.SolicItem_Situacao,
         Insumo_CodC = SUBSTRING(CONVERT(char(7), sci.Insumo_Cod + 1000000), 2, 6)
@@ -262,7 +277,28 @@ function pedido_detalhe(string $base, string $pedidoNum, ?string $banco = null,
     }
     unset($it);
 
-    return ['cab' => $cab, 'itens' => $itens, 'base' => strtoupper($base)];
+    // Cronograma de entrega/parcelas (dialogo "Cond. Fornec. e Crono. Entrega" do legado)
+    $crono = query("
+    SELECT CronoPed_Data, CronoPed_Perc, CronoPed_Valor
+    FROM dbo.Cronograma_Previsao_Pedido
+    WHERE Pedido_Numero = ? ORDER BY CronoPed_Data
+    ", [$cab['Pedido_Numero']], $banco);
+
+    $cronoItens = query("
+    SELECT PedItem_Numero, CronoPedItem_Data, CronoPedItem_Quantidade,
+        CronoPedItem_Perc, CronoPedItem_Valor, CronoPedItem_NoPeriodo
+    FROM dbo.Cronograma_Previsao_Pedido_Item
+    WHERE Pedido_Numero = ? ORDER BY PedItem_Numero, CronoPedItem_Data
+    ", [$cab['Pedido_Numero']], $banco);
+
+    $parcelas = query("
+    SELECT CronoPedPar_Data, CronoPedPar_Valor
+    FROM dbo.Cronograma_Previsao_Pedido_Parcela
+    WHERE Pedido_Numero = ? ORDER BY CronoPedPar_Data
+    ", [$cab['Pedido_Numero']], $banco);
+
+    return ['cab' => $cab, 'itens' => $itens, 'base' => strtoupper($base),
+        'crono' => $crono, 'cronoItens' => $cronoItens, 'parcelas' => $parcelas];
 }
 
 

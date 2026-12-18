@@ -22,16 +22,28 @@ ob_start(); ?>
         <div class="flw-c w-num"><span>Nº Pedido</span>
             <input type="text" id="pedido" name="pedido" value="<?= e($filtros['pedido']) ?>" placeholder="2678"></div>
         <div class="flw-c w-emp"><span>Fornecedor</span>
+            <span class="lup-wrap">
             <input type="text" id="fornecedor" name="fornecedor" value="<?= e($filtros['fornecedor']) ?>"
                    list="listaFornecedores" placeholder="Filtrar" autocomplete="off">
+            <button type="button" id="flw-fo" title="Consultar Fornecedor"
+                aria-label="Consultar Fornecedor"><svg width="14" height="14"
+                viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" aria-hidden="true"><circle cx="10" cy="10"
+                r="6"></circle><path d="m15 15 5 5"></path></svg></button></span>
             <datalist id="listaFornecedores">
                 <?php foreach ($fornecedores as $f): ?>
                 <option value="<?= e($f) ?>"></option>
                 <?php endforeach; ?>
             </datalist></div>
         <div class="flw-c w-emp"><span>Centro</span>
+            <span class="lup-wrap">
             <input type="text" id="centro" name="centro" value="<?= e($filtros['centro']) ?>"
                    list="listaCentros" placeholder="Filtrar" autocomplete="off">
+            <button type="button" id="flw-cc" title="Consultar Centro de Negócio"
+                aria-label="Consultar Centro de Negócio"><svg width="14" height="14"
+                viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" aria-hidden="true"><circle cx="10" cy="10"
+                r="6"></circle><path d="m15 15 5 5"></path></svg></button></span>
             <datalist id="listaCentros">
                 <?php foreach ($centros as $cn): ?>
                 <option value="<?= e($cn) ?>"></option>
@@ -71,6 +83,12 @@ ob_start(); ?>
 .flw-c input, .flw-c select { font-size: 11.5px; padding: 3px 6px; height: 26px;
     border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg-input, #fff); color: var(--text-main); }
 .flw-c input[type=date] { width: 124px; }
+.flw-c .lup-wrap { position: relative; display: block; }
+.flw-c .lup-wrap input { width: 100%; padding-right: 24px; }
+.flw-c .lup-wrap button { position: absolute; right: 2px; top: 50%;
+    transform: translateY(-50%); border: none; background: none;
+    color: var(--text-muted, #5d7185); cursor: pointer; padding: 2px; }
+.flw-c .lup-wrap button:hover { color: var(--accent, #2563eb); }
 .flw-c select { max-width: 170px; }
 .flw-c.w-emp input { width: 160px; }
 .flw-c.w-num input { width: 70px; }
@@ -480,5 +498,31 @@ body.dark .flw-c input, body.dark .flw-c select { background: #1b2333; }
     };
 
     atualizarResumo();
+})();
+</script>
+
+<?php // lupas dos filtros (subconsultas padrao, base TODAS = duas bases) ?>
+<?php require ROOT . '/views/consulta_ccusto.php'; ?>
+<?php require ROOT . '/views/consulta_fornecedor.php'; ?>
+<script>
+(function () {
+    document.getElementById('flw-fo').addEventListener('click', function () {
+        foAbrir({
+            base: 'TODAS',
+            onSelect: function (row) {
+                document.getElementById('fornecedor').value =
+                    row.codigo || row.razao || '';
+            }
+        });
+    });
+    document.getElementById('flw-cc').addEventListener('click', function () {
+        ccAbrir({
+            base: 'TODAS',
+            onSelect: function (row) {
+                document.getElementById('centro').value =
+                    row.nome || row.codigo || '';
+            }
+        });
+    });
 })();
 </script>

@@ -86,9 +86,9 @@ $sortDT = fn(?string $d): string => $d ? str_replace(' ', 'T', substr($d, 0, 16)
                 <option value="exceto" <?= $f['recusadas'] === 'exceto' ? 'selected' : '' ?>>Exceto</option>
             </select></div>
         <div class="flw-c w-ins"><span>Insumo/Sub</span>
-            <input type="text" name="insumo" value="<?= e($f['insumo']) ?>" placeholder="008994.000"></div>
+            <span class="flw-lk"><input type="text" name="insumo" value="<?= e($f['insumo']) ?>" placeholder="008994.000"><button type="button" class="flw-lk-btn" data-flw-alvo="insumo" title="Consultar insumos" aria-label="Consultar insumos"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button></span></div>
         <div class="flw-c w-emp"><span>Especificação</span>
-            <input type="text" name="texto" value="<?= e($f['texto']) ?>" placeholder="Contém"></div>
+            <span class="flw-lk"><input type="text" name="texto" value="<?= e($f['texto']) ?>" placeholder="Contém"><button type="button" class="flw-lk-btn" data-flw-alvo="texto" title="Consultar insumos" aria-label="Consultar insumos"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="m15 15 5 5"></path></svg></button></span></div>
         <div class="flw-c"><span>Comprador</span>
             <select name="comprador"><option value="">Todos</option>
                 <?php foreach ($combos['compradores'] ?? [] as $c => $n): ?>
@@ -151,6 +151,28 @@ body.dark .tabela-responsiva .flw-tab thead th { background: #1b2333; }
     border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg-input, #fff); color: var(--text-main); }
 .flw-c input[type=date] { width: 124px; }
 .flw-c select { max-width: 150px; }
+.flw-lk { position: relative; display: inline-block; }
+.flw-lk input { padding-right: 26px; }
+.flw-lk .flw-lk-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: #397c80; color: #fff; cursor: pointer; }
+.flw-lk .flw-lk-btn:hover { background: #2b6166; }
+dialog.flw-ins { width: min(880px, 94vw); max-height: 82vh; margin: auto; padding: 0; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-panel, #fff); color: var(--text-main); box-shadow: 0 24px 80px #071a3366; }
+dialog.flw-ins::backdrop { background: rgba(8, 24, 44, .48); }
+.flw-ins h2 { margin: 0; padding: 12px 16px; background: #294e73; color: #fff; font-size: 15px; }
+.flw-ins .flw-ins-f { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 12px 16px 8px; }
+.flw-ins .flw-ins-f label { display: flex; flex-direction: column; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); gap: 2px; }
+.flw-ins .flw-ins-f input { font-size: 12px; padding: 4px 6px; height: 27px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg-input, #fff); color: var(--text-main); }
+.flw-ins .flw-ins-f input[name=espec] { width: 300px; }
+.flw-ins .flw-ins-f input[name=codigo] { width: 110px; }
+.flw-ins .flw-ins-f button { height: 27px; padding: 0 16px; border: 1px solid #397c80; border-radius: 5px; background: #397c80; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.flw-ins .flw-ins-f label.flw-ins-chk { flex-direction: row; align-items: center; gap: 5px; text-transform: none; font-size: 11px; font-weight: 400; color: var(--text-main); padding-bottom: 4px; }
+.flw-ins .flw-ins-status { padding: 0 16px 6px; font-size: 11px; color: var(--text-muted); min-height: 16px; }
+.flw-ins .flw-ins-grid { margin: 0 16px 14px; max-height: 46vh; overflow: auto; border: 1px solid var(--border-color); border-radius: 5px; }
+.flw-ins table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.flw-ins th { position: sticky; top: 0; background: var(--bg-subtle, #eef2f7); text-align: left; padding: 6px 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .3px; }
+.flw-ins td { padding: 5px 8px; border-top: 1px solid var(--border-color); }
+.flw-ins tbody tr { cursor: pointer; }
+.flw-ins tbody tr:hover { background: #dceeff; }
+.flw-ins .flw-ins-fechar { float: right; margin: 8px 16px 12px; height: 27px; padding: 0 16px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg-panel, #fff); color: var(--text-main); cursor: pointer; }
 .flw-c.w-emp input { width: 150px; }
 .flw-c.w-num input { width: 64px; }
 .flw-c.w-ins input { width: 96px; }
@@ -438,4 +460,79 @@ body.dark .flw-cx { background: #1b2333; border-color: #38486a; }
 </script>
 <?php endif; ?>
 <?php endif; ?>
+<dialog id="flw-ins" class="flw-ins" aria-labelledby="flw-ins-titulo">
+<h2 id="flw-ins-titulo">Consulta de Insumos</h2>
+<form id="flw-ins-form" class="flw-ins-f" method="dialog">
+<label>Especificação<input name="espec" placeholder="início do texto…"></label>
+<label>Código<input name="codigo" placeholder="008994 ou 008994.000"></label>
+<label class="flw-ins-chk"><input type="checkbox" name="inativos" value="sim"> Incluir obsoletos</label>
+<button type="submit">Pesquisar</button>
+</form>
+<div class="flw-ins-status" id="flw-ins-status"></div>
+<div class="flw-ins-grid"><table><thead><tr><th>Código</th><th>Especificação</th><th>Und</th><th>Classe</th><th>Grupo</th><th>Base</th></tr></thead><tbody id="flw-ins-linhas"></tbody></table></div>
+<button type="button" class="flw-ins-fechar" id="flw-ins-fechar">Fechar</button>
+</dialog>
+<script>
+(function () {
+    var dlg = document.getElementById('flw-ins');
+    var form = document.getElementById('flw-ins-form');
+    var linhas = document.getElementById('flw-ins-linhas');
+    var status = document.getElementById('flw-ins-status');
+    var alvo = null;
+    var campoAlvo = null;
+    var raiz = document.querySelector('form');
+    document.querySelectorAll('.flw-lk-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+            alvo = b.dataset.flwAlvo;
+            campoAlvo = raiz.elements[alvo];
+            if (alvo === 'texto' && campoAlvo.value.trim() !== '') {
+                form.elements.espec.value = campoAlvo.value.trim();
+            }
+            status.textContent = '';
+            linhas.innerHTML = '';
+            dlg.showModal();
+            form.elements.espec.focus();
+        });
+    });
+    document.getElementById('flw-ins-fechar').addEventListener('click', function () { dlg.close(); });
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var params = new URLSearchParams({
+            base: 'TODAS',
+            espec: form.elements.espec.value.trim(),
+            codigo: form.elements.codigo.value.trim(),
+            inativos: form.elements.inativos.checked ? 'sim' : ''
+        });
+        status.textContent = 'Pesquisando…';
+        fetch('consulta-insumos?' + params)
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha na consulta.'); }
+                linhas.innerHTML = '';
+                d.linhas.forEach(function (l) {
+                    var tr = document.createElement('tr');
+                    tr.innerHTML = '<td>' + esc(l.Insumo_CodC) + '</td><td>' + esc(l.Especificacao)
+                        + '</td><td>' + esc(l.Unid_Cod) + '</td><td>' + esc(l.Classe_Titulo)
+                        + '</td><td>' + esc(l.Grupo_Titulo) + '</td><td>' + esc(l.base) + '</td>';
+                    tr.addEventListener('click', function () {
+                        if (alvo === 'insumo') {
+                            campoAlvo.value = l.Insumo_CodC;
+                        } else {
+                            campoAlvo.value = (l.Especificacao || '').trim();
+                        }
+                        dlg.close();
+                    });
+                    linhas.appendChild(tr);
+                });
+                status.textContent = d.linhas.length + ' insumos (máx. 500 por base). Clique para selecionar.';
+            })
+            .catch(function (e) { status.textContent = e.message; });
+    });
+})();
+</script>
 </div>

@@ -15,6 +15,7 @@ IF OBJECT_ID('msoft.Dev_Card') IS NULL
         AFazerEm     DATETIME NULL,
         AndamentoEm  DATETIME NULL,
         TesteEm      DATETIME NULL,
+        BetaEm       DATETIME NULL,
         ConcluidoEm  DATETIME NULL,
         Excluido     BIT NOT NULL DEFAULT 0
     );

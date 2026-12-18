@@ -43,7 +43,7 @@ function rar_beta_gate(): void
 function rar_banco(string $base): string
 {
     if (!in_array($base, ['CONV', 'MGA'], true)) {
-        throw new InvalidArgumentException('Selecione a base de origem do registro.');
+        throw new InvalidArgumentException('[AR-401] Selecione a base de origem do registro.');
     }
     // Enquanto o AR esta em desenvolvimento/beta, SEMPRE usa as bases de
     // treino — independente do ambiente (mesmo quando o sistema aponta
@@ -90,7 +90,7 @@ function rar_opcoes_base(string $base, string $tipo, string $termo): array
             FROM dbo.Credor WHERE Cre_Cod LIKE ? OR Cre_RazSoc LIKE ?
             ORDER BY Cre_RazSoc, Cre_Cod', $par, $db);
     }
-    throw new InvalidArgumentException('Consulta inválida.');
+    throw new InvalidArgumentException('[AR-402] Consulta inválida.');
 }
 
 /** Resolve a descricao (nome) dos codigos digitados nos filtros, para
@@ -186,7 +186,18 @@ function rar_consultar(string $base, int $id): ?array
         d.Ent_ValorIPI, d.Ent_DescontoProduto, d.Ent_ValorAcrescimos, d.Ent_ValorDescontos,
         d.Ent_ValorINSS, d.Ent_ValorISS, d.Ent_ValorIRRF, d.Ent_ValorPIS,
         d.Ent_ValorCOFINS, d.Ent_ValorCSSL, d.Audit_Insert_UserName, d.Audit_Insert_Date,
-        d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao
+        d.Audit_UserName, d.Audit_LastChange, CONVERT(varchar(4000), d.Ent_Observacao) Ent_Observacao,
+        d.DocDig_Numero, d.Ent_PontuacaoAvaliacao,
+        (SELECT RTRIM(CONVERT(varchar(128), av.EntAval_ItemObs))
+            FROM dbo.Documento_de_Entrada_Avaliacao av
+            WHERE av.Ent_Numero = d.Ent_Numero
+              AND av.EntAval_Pontuacao IS NULL) avalObs,
+        CASE WHEN d.Ent_XML IS NULL THEN 0 ELSE 1 END temXml,
+        (SELECT COUNT(*) FROM dbo.Documentos_Digitalizados_Item di
+            WHERE di.DocDig_Numero = d.DocDig_Numero
+              AND di.DocDigItem_Descricao LIKE \'BOLETO%\') qtdBol,
+        (SELECT COUNT(*) FROM dbo.Documentos_Digitalizados_Item di
+            WHERE di.DocDig_Numero = d.DocDig_Numero) qtdAnx
         FROM dbo.Documento_de_Entrada d WHERE d.AR_Numero = ?
         ORDER BY d.Ent_Item, d.Ent_Numero', [$id], $db);
     $itens = query('SELECT i.Ent_Numero, i.EntItem_Numero, i.EntItem_Item,
@@ -208,7 +219,34 @@ function rar_consultar(string $base, int $id): ?array
         JOIN dbo.Documento_de_Entrada d ON d.Ent_Numero = t.Ent_Numero
         LEFT JOIN dbo.Especie_de_Titulos_Apagar e ON e.EspTit_Cod = t.EspTit_Cod
         WHERE d.AR_Numero = ? ORDER BY t.Ent_Numero, t.TitaPag_ParNumero, t.TitaPag_SParNumero', [$id], $db);
-    return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens, 'parcelas' => $parcelas];
+    foreach ($docs as &$doc) {
+        $doc['avalObs'] = trim((string) ($doc['avalObs'] ?? ''));
+        if ($doc['avalObs'] === 'OBSERVAÇÃO') { $doc['avalObs'] = ''; }
+    }
+    unset($doc);
+    $avals = [];
+    foreach (query('SELECT a.Ent_Numero, RTRIM(a.EntAval_ItemCod) cod,
+        RTRIM(m.itemtxt) txt, RTRIM(CONVERT(varchar(192), m.itemdescr)) descr,
+        m.peso, a.EntAval_Pontuacao pont
+        FROM dbo.Documento_de_Entrada_Avaliacao a
+        JOIN dbo.Documento_de_Entrada d ON d.Ent_Numero = a.Ent_Numero
+        LEFT JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+        WHERE d.AR_Numero = ? AND a.EntAval_Pontuacao IS NOT NULL
+        ORDER BY a.Ent_Numero, a.EntAval_ItemCod', [$id], $db) as $r) {
+        $avals[(int) $r['Ent_Numero']][] = $r;
+    }
+    $anexos = [];
+    foreach ($docs as $doc) {
+        if (empty($doc['DocDig_Numero'])) { continue; }
+        $anexos[(int) $doc['Ent_Numero']] = query(
+            'SELECT DocDigItem_Numero, RTRIM(DocDigItem_Classname) cl,
+                RTRIM(DocDigItem_Descricao) ds, DocDigItem_Imagem_Tamanho tm
+             FROM dbo.Documentos_Digitalizados_Item
+             WHERE DocDig_Numero = ? ORDER BY DocDigItem_Numero',
+            [$doc['DocDig_Numero']], $db);
+    }
+    return ['cab' => $cab, 'docs' => $docs, 'itens' => $itens,
+            'parcelas' => $parcelas, 'anexos' => $anexos, 'avals' => $avals];
 }
 
 /** Extrai a chave de acesso da NF-e (44 digitos) de um texto de DANFE.
@@ -345,4 +383,255 @@ function ar_texto_pdf(string $pdf): string
     }
     @rmdir($dir);
     return $txt;
+}
+
+/** Usuario da sessao p/ auditoria (mesma regra do rarg_incluir). */
+function rar_user(): string
+{
+    return substr((string) ($_SESSION['nome'] ?? '')
+        ?: (string) strtok((string) ($_SESSION['usuario'] ?? 'nexogi'), '@')
+        ?: 'nexogi', 0, 24);
+}
+
+/** Itens + observacao da avaliacao do fornecedor do documento (botao
+ *  "Qualidade" da consulta). Modelo em AR_ItensAvaliacao: o registro de
+ *  grupo (2100=materiais / 5000=servicos, pontuacao NULL) carrega a
+ *  observacao; os demais itens tem peso e pontuacao 0-10. */
+function rar_aval_get(string $base, int $ent): array
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-408] Documento inválido.');
+    }
+    $rows = query("SELECT RTRIM(a.EntAval_ItemCod) cod,
+        RTRIM(m.itemtxt) txt, RTRIM(CONVERT(varchar(192), m.itemdescr)) descr,
+        m.peso, CASE WHEN a.EntAval_Pontuacao IS NULL THEN 1 ELSE 0 END grp,
+        a.EntAval_Pontuacao pont,
+        RTRIM(CONVERT(varchar(128), a.EntAval_ItemObs)) obs
+        FROM dbo.Documento_de_Entrada_Avaliacao a
+        LEFT JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+        WHERE a.Ent_Numero = ? ORDER BY a.EntAval_ItemCod", [$ent], rar_banco($base));
+    $obs = '';
+    $itens = [];
+    foreach ($rows as $r) {
+        if ((int) $r['grp'] === 1) {
+            $obs = trim($r['obs']) === 'OBSERVAÇÃO' ? '' : trim($r['obs']);
+            continue;
+        }
+        $itens[] = $r;
+    }
+    return ['itens' => $itens, 'obs' => $obs];
+}
+
+/** Inclui/altera a observacao do AR (botao "Obs. AR" da consulta). */
+function rar_obs_salvar(string $base, int $ar, string $obs): void
+{
+    if ($ar <= 0) {
+        throw new InvalidArgumentException('[AR-406] AR inválido.');
+    }
+    $pdo = conexao(rar_banco($base));
+    $pdo->beginTransaction();
+    try {
+        $af = $pdo->prepare('UPDATE dbo.Aviso_de_Recebimento
+            SET AR_Observacao = ? WHERE AR_Numero = ?');
+        $af->execute([mb_substr(trim($obs), 0, 4000), $ar]);
+        if ($af->rowCount() < 1) {
+            throw new RuntimeException("[AR-406] AR {$ar} não encontrado na base {$base}.");
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (27, 2, ?, ?)')
+            ->execute([$user, "AR {$ar}: observação do AR alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
+}
+
+/** Inclui/altera a avaliacao do fornecedor do documento (botao
+ *  "Qualidade"). Grava a observacao no registro do grupo, a pontuacao
+ *  de cada item (0-10) e recalcula Ent_PontuacaoAvaliacao (media
+ *  ponderada pelo peso do modelo AR_ItensAvaliacao). */
+function rar_aval_salvar(string $base, int $ent, string $obs, array $ponts): void
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-407] Documento inválido.');
+    }
+    $pdo = conexao(rar_banco($base));
+    $pdo->beginTransaction();
+    try {
+        $obs = mb_substr(trim($obs), 0, 128);
+        $af = $pdo->prepare("UPDATE dbo.Documento_de_Entrada_Avaliacao
+            SET EntAval_ItemObs = ? WHERE Ent_Numero = ?
+              AND EntAval_Pontuacao IS NULL");
+        $af->execute([$obs === '' ? '           OBSERVAÇÃO' : $obs, $ent]);
+        if ($af->rowCount() < 1) {
+            throw new RuntimeException("[AR-407] Documento {$ent} sem avaliação registrada.");
+        }
+        $upd = $pdo->prepare('UPDATE dbo.Documento_de_Entrada_Avaliacao
+            SET EntAval_Pontuacao = ? WHERE Ent_Numero = ?
+              AND EntAval_ItemCod = ? AND EntAval_Pontuacao IS NOT NULL');
+        foreach ($ponts as $cod => $p) {
+            if (!is_numeric($p)) { continue; }
+            $upd->execute([max(0, min(10, (float) $p)), $ent, trim((string) $cod)]);
+        }
+        $st = $pdo->prepare("SELECT SUM(a.EntAval_Pontuacao * m.peso)
+            / NULLIF(SUM(m.peso), 0)
+            FROM dbo.Documento_de_Entrada_Avaliacao a
+            JOIN dbo.AR_ItensAvaliacao m ON m.item = a.EntAval_ItemCod
+              AND m.peso IS NOT NULL
+            WHERE a.Ent_Numero = ? AND a.EntAval_Pontuacao IS NOT NULL");
+        $st->execute([$ent]);
+        $nota = $st->fetchColumn();
+        if ($nota !== false && $nota !== null) {
+            $pdo->prepare('UPDATE dbo.Documento_de_Entrada
+                SET Ent_PontuacaoAvaliacao = ? WHERE Ent_Numero = ?')
+                ->execute([round((float) $nota, 2), $ent]);
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (61, 2, ?, ?)')
+            ->execute([$user, "Doc {$ent}: avaliação do fornecedor alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
+}
+
+/** Classificacao orcamentaria dos itens do documento (botao
+ *  "Classificação" da consulta). Assunto/GO/SubGO ficam em
+ *  Documento_de_Entrada_Item; o rateio por centro fica em
+ *  Documento_de_Entrada_Item_Apl. Devolve os itens + rateio e as
+ *  listas de opcoes (assuntos, GOs, SubGOs, centros). */
+function rar_classif_get(string $base, int $ent): array
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-409] Documento inválido.');
+    }
+    $db = rar_banco($base);
+    $itens = query('SELECT i.EntItem_Numero, i.EntItem_Item,
+        RTRIM(CONVERT(varchar(200), i.EntItem_Especificacao)) espec,
+        RTRIM(i.Assunto_Cod) assunto, RTRIM(i.GO_Cod) go,
+        RTRIM(i.SubGO_Cod) subgo, i.EntItem_TotalItem_E total
+        FROM dbo.Documento_de_Entrada_Item i WHERE i.Ent_Numero = ?
+        ORDER BY i.EntItem_Item', [$ent], $db);
+    $apls = [];
+    foreach (query("SELECT a.EntItem_Numero, RTRIM(a.EntItemApl_Item) seq,
+        RTRIM(a.Empresa_Cod) emp, RTRIM(a.Filial_Cod) fil, RTRIM(a.Centro_Cod) cc,
+        RTRIM(a.Empresa_Cod)+'.'+RTRIM(a.Filial_Cod)+'.'+RTRIM(a.Centro_Cod) codc,
+        RTRIM(CONVERT(varchar(200), c.Centro_Nome)) nome,
+        a.EntItemApl_Percentual perc, a.EntItemApl_Valor valor
+        FROM dbo.Documento_de_Entrada_Item_Apl a
+        LEFT JOIN dbo.Centro_de_Custo c ON c.Empresa_Cod = a.Empresa_Cod
+            AND c.Filial_Cod = a.Filial_Cod AND c.Centro_Cod = a.Centro_Cod
+        WHERE a.Ent_Numero = ? ORDER BY a.EntItem_Numero, a.EntItemApl_Item",
+        [$ent], $db) as $r) {
+        $apls[(int) $r['EntItem_Numero']][] = $r;
+    }
+    foreach ($itens as &$i) {
+        $i['apl'] = $apls[(int) $i['EntItem_Numero']] ?? [];
+    }
+    unset($i);
+    return [
+        'itens' => $itens,
+        'assuntos' => query('SELECT RTRIM(Assunto_Cod) cod,
+            RTRIM(Assunto_Titulo) titulo FROM dbo.Assunto
+            ORDER BY Assunto_Cod', [], $db),
+        'gos' => query('SELECT RTRIM(Assunto_Cod) assunto, RTRIM(GO_Cod) cod,
+            RTRIM(GO_Titulo) titulo FROM dbo.Grupo_Orcamentario
+            ORDER BY Assunto_Cod, GO_Cod', [], $db),
+        'subgos' => query('SELECT RTRIM(Assunto_Cod) assunto, RTRIM(GO_Cod) go,
+            RTRIM(SubGO_Cod) cod, RTRIM(SubGO_Titulo) titulo
+            FROM dbo.SubGrupo_Orcamentario
+            ORDER BY Assunto_Cod, GO_Cod, SubGO_Cod', [], $db),
+        'centros' => query("SELECT RTRIM(Empresa_Cod) emp, RTRIM(Filial_Cod) fil,
+            RTRIM(Centro_Cod) cc,
+            RTRIM(Empresa_Cod)+'.'+RTRIM(Filial_Cod)+'.'+RTRIM(Centro_Cod) codc,
+            RTRIM(CONVERT(varchar(200), Centro_Nome)) nome
+            FROM dbo.Centro_de_Custo ORDER BY codc", [], $db),
+    ];
+}
+
+/** Inclui/altera a classificacao orcamentaria dos itens do documento
+ *  (botao "Classificação" da consulta). Grava Assunto/GO/SubGO no item
+ *  e refaz o rateio por centro em Documento_de_Entrada_Item_Apl;
+ *  cada item precisa fechar 100%. */
+function rar_classif_salvar(string $base, int $ent, array $itens): void
+{
+    if ($ent <= 0) {
+        throw new InvalidArgumentException('[AR-409] Documento inválido.');
+    }
+    $db = rar_banco($base);
+    $okSub = [];
+    foreach (query('SELECT RTRIM(Assunto_Cod) a, RTRIM(GO_Cod) g,
+        RTRIM(SubGO_Cod) s FROM dbo.SubGrupo_Orcamentario', [], $db) as $r) {
+        $okSub[$r['a'] . '|' . $r['g'] . '|' . $r['s']] = true;
+    }
+    $okCen = [];
+    foreach (query("SELECT RTRIM(Empresa_Cod)+'.'+RTRIM(Filial_Cod)
+        +'.'+RTRIM(Centro_Cod) k FROM dbo.Centro_de_Custo", [], $db) as $r) {
+        $okCen[$r['k']] = true;
+    }
+    $pdo = conexao($db);
+    $pdo->beginTransaction();
+    try {
+        $upd = $pdo->prepare('UPDATE dbo.Documento_de_Entrada_Item
+            SET Assunto_Cod = ?, GO_Cod = ?, SubGO_Cod = ?
+            WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+        $del = $pdo->prepare('DELETE FROM dbo.Documento_de_Entrada_Item_Apl
+            WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+        $ins = $pdo->prepare('INSERT INTO dbo.Documento_de_Entrada_Item_Apl
+            (Ent_Numero, EntItem_Numero, EntItemApl_Item, Empresa_Cod,
+             Filial_Cod, Centro_Cod, EntItemApl_Percentual, EntItemApl_Valor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($itens as $it) {
+            $eit = (int) ($it['entItem'] ?? 0);
+            $a = str_pad(trim((string) ($it['assunto'] ?? '')), 2, '0', STR_PAD_LEFT);
+            $g = str_pad(trim((string) ($it['go'] ?? '')), 4, '0', STR_PAD_LEFT);
+            $s = str_pad(trim((string) ($it['subgo'] ?? '')), 6, '0', STR_PAD_LEFT);
+            if (!isset($okSub["{$a}|{$g}|{$s}"])) {
+                throw new InvalidArgumentException("[AR-410] Classificação {$a}/{$g}/{$s} inexistente (item {$eit}).");
+            }
+            $upd->execute([$a, $g, $s, $ent, $eit]);
+            if ($upd->rowCount() < 1) {
+                throw new RuntimeException("[AR-410] Item {$eit} não encontrado no documento {$ent}.");
+            }
+            $del->execute([$ent, $eit]);
+            $seq = 0;
+            $soma = 0.0;
+            foreach ((array) ($it['apl'] ?? []) as $ap) {
+                $emp = strtoupper(trim((string) ($ap['emp'] ?? '')));
+                $fil = str_pad(trim((string) ($ap['fil'] ?? '')), 2, '0', STR_PAD_LEFT);
+                $cc = str_pad(trim((string) ($ap['cc'] ?? '')), 4, '0', STR_PAD_LEFT);
+                if (!isset($okCen["{$emp}.{$fil}.{$cc}"])) {
+                    throw new InvalidArgumentException("[AR-410] Centro {$emp}.{$fil}.{$cc} inexistente (item {$eit}).");
+                }
+                $perc = (float) ($ap['perc'] ?? 0);
+                $soma += $perc;
+                $seq++;
+                $ins->execute([$ent, $eit,
+                    str_pad((string) $seq, 3, '0', STR_PAD_LEFT),
+                    $emp, $fil, $cc, $perc, (float) ($ap['valor'] ?? 0)]);
+            }
+            if ($seq < 1) {
+                throw new InvalidArgumentException("[AR-410] Item {$eit} sem rateio por centro.");
+            }
+            if (abs($soma - 100) > 0.01) {
+                throw new InvalidArgumentException("[AR-410] Item {$eit}: soma dos percentuais = "
+                    . number_format($soma, 2, ',', '') . '% — deve fechar 100%.');
+            }
+        }
+        $user = rar_user();
+        $pdo->prepare('INSERT INTO dbo.Auditoria_LogEventos
+            (AuditObj_ID, AuditLog_Operacao, UserName, AuditLog_Descricao)
+            VALUES (61, 2, ?, ?)')
+            ->execute([$user, "Doc {$ent}: classificação de itens alterada via NexoGI por {$user}"]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
 }

@@ -25,8 +25,8 @@ function af_salvar(string $base, string $centroCod, string $centroNome,
  *  corromperia os bytes). */
 function af_blob_salvar(int $id, string $coluna, string $dados): void
 {
-    if (!in_array($coluna, ['NF_Pdf', 'NF_Xml'], true)) {
-        throw new InvalidArgumentException('Coluna inválida.');
+    if (!in_array($coluna, ['NF_Pdf', 'NF_Xml', 'NF_Bol'], true)) {
+        throw new InvalidArgumentException('[AR-111] Coluna inválida.');
     }
     execute("UPDATE msoft.AR_Temp SET {$coluna}
         = CONVERT(varbinary(max), ?, 1) WHERE AR_Temp_Id = ?",
@@ -60,6 +60,7 @@ function af_excluir(int $id): int
 function af_listar(string $base, string $centro, int $pedido): array
 {
     return query('SELECT t.AR_Temp_Id, t.NF_Chave, t.ErroImp, t.Campos,
+            t.PedAutObs,
             CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
             CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
             CASE WHEN ai.AR_Imp_Id IS NULL THEN 0 ELSE 1 END temImp,
@@ -74,18 +75,46 @@ function af_listar(string $base, string $centro, int $pedido): array
  *  com captura pendente, do mais novo ao mais antigo). */
 function af_listar_tudo(int $limite = 500): array
 {
-    return query('SELECT TOP ' . (int) $limite . '
+    $regs = query('SELECT TOP ' . (int) $limite . '
         t.AR_Temp_Id, t.Base, t.Centro_Cod, t.Centro_Nome,
         t.Pedido_CentroNumero, t.NF_Chave,
         CASE WHEN t.NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
         CASE WHEN t.NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
         CONVERT(varchar(19), t.ImportadoEm, 120) ImportadoEm, t.QtdDiv,
-        t.ErroImp,
+        t.ErroImp, t.PedAutObs,
         ai.Ped_Fornecedor, ai.Ped_Valor,
         t.Usuario, CONVERT(varchar(19), t.CriadoEm, 120) CriadoEm
         FROM msoft.AR_Temp t
         LEFT JOIN msoft.AR_Imp ai ON ai.AR_Temp_Id = t.AR_Temp_Id
         ORDER BY t.CriadoEm DESC');
+    // mapa centro -> nucleo por base (para o filtro Nucleo da tela)
+    $porBase = [];
+    foreach ($regs as $r) {
+        $porBase[(string) $r['Base']][(string) $r['Centro_Cod']] = true;
+    }
+    $mapa = [];
+    foreach ($porBase as $b => $cs) {
+        try {
+            $ph = implode(',', array_fill(0, count($cs), '?'));
+            foreach (query("SELECT
+                    RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod) cc,
+                    RTRIM(cc.Nucleo_Cod) nuc, RTRIM(n.Nucleo_Nome) nn
+                FROM Centro_de_Custo cc
+                LEFT JOIN Nucleo_de_Negocio n ON n.Nucleo_Cod = cc.Nucleo_Cod
+                WHERE RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod)
+                    IN ({$ph})", array_keys($cs), rar_banco($b)) as $r) {
+                $mapa[$b][$r['cc']] =
+                    trim(($r['nuc'] ?? '') . ' ' . ($r['nn'] ?? ''));
+            }
+        } catch (Throwable) {
+            // sem o mapa o filtro de nucleo fica vazio, mas a fila abre
+        }
+    }
+    foreach ($regs as &$r) {
+        $r['Nucleo'] = $mapa[$r['Base']][$r['Centro_Cod']] ?? '';
+    }
+    unset($r);
+    return $regs;
 }
 
 /** Registros ja existentes na fila para o pedido — usados no aviso
@@ -141,10 +170,10 @@ function af_nf_duplicada(string $chave): ?array
 function af_get(int $id): ?array
 {
     $r = query('SELECT AR_Temp_Id, Base, Centro_Cod, Centro_Nome,
-            Pedido_CentroNumero, NF_Chave, NF_Xml, Campos, Usuario,
+            Pedido_CentroNumero, NF_Chave, NF_Xml, NF_Bol, Campos, Usuario,
             CONVERT(varchar(19), CriadoEm, 120) CriadoEm,
             CONVERT(varchar(19), ImportadoEm, 120) ImportadoEm, QtdDiv,
-            ErroImp,
+            ErroImp, PedAutObs,
             CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf,
             CASE WHEN NF_Xml IS NULL THEN 0 ELSE 1 END temXml,
             CASE WHEN EXISTS (SELECT 1 FROM msoft.AR_Imp ai
@@ -154,6 +183,7 @@ function af_get(int $id): ?array
     if (!$r) { return null; }
     $r = $r[0];
     $r['NF_Xml'] = $r['NF_Xml'] === null ? null : af_blob_str($r['NF_Xml']);
+    $r['NF_Bol'] = $r['NF_Bol'] === null ? null : af_blob_str($r['NF_Bol']);
     return $r;
 }
 
@@ -195,7 +225,7 @@ function af_fotos_zip(array $imgs, ?string $pdfAnexo,
     $zip = tempnam(sys_get_temp_dir(), 'nfzip_');
     $z = new ZipArchive();
     if ($z->open($zip, ZipArchive::OVERWRITE) !== true) {
-        throw new RuntimeException('Falha ao montar o pacote de imagens.');
+        throw new RuntimeException('[AR-305] Falha ao montar o pacote de imagens.');
     }
     if ($chaveFoto !== null) {
         $z->addFile($chaveFoto, 'chave.jpg');
@@ -283,7 +313,7 @@ function af_processar(int $id): ?string
 {
     $r = query('SELECT NF_Chave, NF_Pdf FROM msoft.AR_Temp
         WHERE AR_Temp_Id = ?', [$id]);
-    if (!$r) { throw new RuntimeException('Registro não encontrado.'); }
+    if (!$r) { throw new RuntimeException('[AR-209] Registro não encontrado.'); }
     $chave = $r[0]['NF_Chave'];
     if ($r[0]['NF_Pdf'] === null) { return $chave; }
     $dados = af_blob_str($r[0]['NF_Pdf']);
@@ -298,20 +328,15 @@ function af_processar(int $id): ?string
         $z->extractTo($dir);
         $z->close();
         @unlink($zp);
+        // NF: fotos pag* + pdf anexado -> NF_Pdf
         $imgs = glob($dir . DIRECTORY_SEPARATOR . 'pag*') ?: [];
         sort($imgs);
-        $bols = glob($dir . DIRECTORY_SEPARATOR . 'bol*') ?: [];
-        sort($bols);
-        $imgs = array_merge($imgs, $bols);
         $pags = [];
         if ($imgs) {
             $t = af_fotos_pdf($imgs);
             if ($t !== '') { $pags[] = $t; }
         }
         foreach (glob($dir . DIRECTORY_SEPARATOR . 'anexo*.pdf') ?: [] as $a) {
-            $pags[] = $a;
-        }
-        foreach (glob($dir . DIRECTORY_SEPARATOR . 'boleto*.pdf') ?: [] as $a) {
             $pags[] = $a;
         }
         if ($pags) {
@@ -323,6 +348,27 @@ function af_processar(int $id): ?string
                 $dados = $pdf;
             }
         }
+        // Boletos: fotos bol* + pdf de boleto -> NF_Bol (item separado
+        // na digitalizacao, como o ERP: 1 DocDigItem por anexo)
+        $bols = glob($dir . DIRECTORY_SEPARATOR . 'bol*') ?: [];
+        sort($bols);
+        $bpags = [];
+        if ($bols) {
+            $t = af_fotos_pdf($bols);
+            if ($t !== '') { $bpags[] = $t; }
+        }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'boleto*.pdf') ?: [] as $a) {
+            $bpags[] = $a;
+        }
+        if ($bpags) {
+            $bpdf = count($bpags) === 1
+                ? (string) file_get_contents($bpags[0])
+                : af_pdfunite($bpags);
+            if ($bpdf !== '') {
+                af_blob_salvar($id, 'NF_Bol', $bpdf);
+            }
+        }
+        foreach ($bpags as $p) { @unlink($p); }
         // sem chave ainda: OCR so do close-up (chave.jpg) — barato,
         // nao precisa OCR das paginas (o pdf agora e so imagem)
         if ($chave === null) {
@@ -373,7 +419,7 @@ function af_importar(int $id, bool $forcar = false): array
     $reg = af_get($id);
     if (!$reg) {
         return ['ok' => false, 'etapa' => 'registro',
-                'erro' => 'Registro não encontrado.'];
+                'erro' => '[AR-210] Registro não encontrado.'];
     }
     $erroAnt = trim((string) ($reg['ErroImp'] ?? ''));
     if ($erroAnt !== '') {
@@ -410,8 +456,8 @@ function af_importar(int $id, bool $forcar = false): array
         execute('UPDATE msoft.AR_Temp SET ImportadoEm = NULL, QtdDiv = NULL
             WHERE AR_Temp_Id = ?', [$id]);
         return $falha('chave', $chave === ''
-            ? 'Chave não identificada.'
-            : 'Chave inválida (mês/modelo/dígito não conferem) — recapture '
+            ? '[AR-308] Chave não identificada.'
+            : '[AR-303] Chave inválida (mês/modelo/dígito não conferem) — recapture '
                 . 'a foto da chave.');
     }
     // 2) baixa o XML se ainda nao existir (anexado manualmente conta)
@@ -431,9 +477,9 @@ function af_importar(int $id, bool $forcar = false): array
             }
         }
         if (!$r['xml']) {
-            $erro = $r['msg'] !== '' ? $r['msg'] : 'XML não localizado.';
+            $erro = $r['msg'] !== '' ? '[AR-312] ' . $r['msg'] : '[AR-309] XML não localizado.';
             if (preg_match('/fora de prazo|632/i', $erro)) {
-                $erro = 'A nota fiscal está fora do prazo de consulta '
+                $erro = '[AR-310] A nota fiscal está fora do prazo de consulta '
                     . 'online.';
             }
             return $falha('xml', $erro . $msgMd, $chave);
@@ -445,7 +491,7 @@ function af_importar(int $id, bool $forcar = false): array
     try {
         $imp = af_xml_parse($xml);
     } catch (Throwable $t) {
-        return $falha('xml', 'XML inválido: ' . $t->getMessage(), $chave);
+        return $falha('xml', '[AR-311] XML inválido: ' . $t->getMessage(), $chave);
     }
     // 4) divergencias Pedido x NF (mesma regra do comparador da tela)
     $div = af_divergencias($reg['Base'], $reg['Centro_Cod'],
@@ -456,12 +502,71 @@ function af_importar(int $id, bool $forcar = false): array
     $imp['cab']['ped_total'] = $div['ped_total'];
     af_imp_gravar($id, $imp);
     $qtdDiv = count($div['divs']);
+    // regra da fila: pedido AINDA NAO autorizado — os dados ficam
+    // salvos (AR_Imp*) mas o registro leva a observacao PedAutObs e
+    // o evento vai para a auditoria permanente; pedido autorizado
+    // segue o fluxo normal para a tela de AR
+    $pedAut = $div['ped_aut'] ?? null;
+    if ($pedAut === false) {
+        $obs = 'Pedido ainda não autorizado — nota importada '
+            . 'aguardando a autorização do pedido';
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = ?
+            WHERE AR_Temp_Id = ?', [$obs, $id]);
+        af_auditoria($id, $reg, $obs);
+    } else {
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = NULL
+            WHERE AR_Temp_Id = ?', [$id]);
+    }
     execute('UPDATE msoft.AR_Temp
         SET ImportadoEm = sysdatetime(), QtdDiv = ?, ErroImp = NULL
         WHERE AR_Temp_Id = ?', [$qtdDiv, $id]);
     return ['ok' => true, 'etapa' => 'fim', 'chave' => $chave,
-            'div' => $qtdDiv, 'tipo' => $imp['tipo'],
+            'div' => $qtdDiv, 'tipo' => $imp['tipo'], 'pedAut' => $pedAut,
             'forn' => $div['ped_forn'], 'vlr' => $div['ped_total']];
+}
+
+/** O pedido ja foi autorizado? (Instrucao_Data preenchida — mesma
+ *  regra da tela de pedidos: aut = NOT NULL). null = nao encontrado. */
+function af_ped_autorizado(string $base, string $centro,
+                           int $pedCen): ?bool
+{
+    $centroC = preg_replace('/\D/', '', $centro);
+    $emp = substr($centro, 0, strlen($centro) - 6);
+    $fil = substr($centroC, 0, 2);
+    $cen = substr($centroC, 2, 4);
+    if ($emp === '' || $fil === '' || $cen === '') { return null; }
+    try {
+        $r = query("SELECT Instrucao_Data FROM Pedido
+            WHERE Pedido_CentroNumero = ?
+              AND RTRIM(Empresa_Cod)+RTRIM(Filial_Cod)+RTRIM(Centro_Cod) = ?",
+            [$pedCen, $emp . $fil . $cen], rar_banco($base));
+    } catch (Throwable) {
+        return null;
+    }
+    if (!$r) { return null; }
+    return $r[0]['Instrucao_Data'] !== null;
+}
+
+/** Evento permanente de auditoria da fila (msoft.AR_Auditoria — criada
+ *  por scripts/migrar_ar_pedaut.sql; ate a tabela existir a chamada e
+ *  ignorada e a obs continua visivel em AR_Temp.PedAutObs). */
+function af_auditoria(int $tempId, array $reg, string $obs): void
+{
+    try {
+        $ja = query('SELECT 1 x FROM msoft.AR_Auditoria
+            WHERE AR_Temp_Id = ? AND Obs = ?', [$tempId, $obs]);
+        if ($ja) { return; }
+        execute('INSERT INTO msoft.AR_Auditoria
+            (AR_Temp_Id, Base, Centro_Cod, Pedido_CentroNumero,
+             NF_Chave, Obs, Usuario)
+            VALUES (?,?,?,?,?,?,?)',
+            [$tempId, (string) $reg['Base'], (string) $reg['Centro_Cod'],
+             (int) $reg['Pedido_CentroNumero'],
+             $reg['NF_Chave'] ?? null, $obs,
+             (string) ($_SESSION['usuario'] ?? '')]);
+    } catch (Throwable) {
+        // tabela ainda nao criada no CGGestao
+    }
 }
 
 /** Parse do XML da NF em array normalizado (cab + itens + parcelas).
@@ -472,7 +577,7 @@ function af_xml_parse(string $xml): array
     $doc = new DOMDocument();
     if (!$doc->loadXML($xml)) {
         libxml_use_internal_errors($prev);
-        throw new RuntimeException('não é um XML válido');
+        throw new RuntimeException('[AR-306] não é um XML válido');
     }
     libxml_use_internal_errors($prev);
     $xp = new DOMXPath($doc);
@@ -547,7 +652,7 @@ function af_xml_parse(string $xml): array
     $nfse = $one('//*[local-name()="infNFSe"]')
         ?: $one('//*[local-name()="NFSe"]');
     if (!$nfse) {
-        throw new RuntimeException('tag infNFe/infNFSe não encontrada');
+        throw new RuntimeException('[AR-307] tag infNFe/infNFSe não encontrada');
     }
     $cab['chave'] = (string) ($one('//*[local-name()="chNFSe"]')
         ?->textContent ?? '') ?: null;
@@ -632,7 +737,7 @@ function af_divergencias(string $base, string $centro, int $pedido,
                 'dQ' => null, 'tPed' => null, 'tNf' => $nf['vprod'],
                 'dV' => null, 'obs' => 'Pedido não encontrado'];
         }
-        return ['itens' => $itens, 'divs' => $divs,
+        return ['itens' => $itens, 'divs' => $divs, 'ped_aut' => null,
                 'ped_forn' => null, 'ped_total' => null];
     }
     $pedItens = $d['itens'];
@@ -696,6 +801,7 @@ function af_divergencias(string $base, string $centro, int $pedido,
             'obs' => 'Item da NF sem item ' . $nf['pedIx'] . ' no pedido'];
     }
     return ['itens' => $itens, 'divs' => $divs,
+            'ped_aut' => !empty($d['cab']['Instrucao_Data']),
             'ped_forn' => trim((string) ($d['cab']['Fornecedor'] ?? '')) ?: null,
             'ped_total' => $pedTotal];
 }

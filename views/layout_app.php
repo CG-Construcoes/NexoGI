@@ -9,6 +9,8 @@
     <meta name="apple-mobile-web-app-title" content="<?= e($titulo ?: 'Nouvellesobra') ?>">
     <link rel="manifest" href="<?= url('manifest.json') ?>">
     <link rel="apple-touch-icon" href="<?= url('icons/apple-touch-icon.png') ?>">
+    <link rel="icon" type="image/png" sizes="48x48" href="<?= url('icons/favicon.png') ?>">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= url('icons/favicon-32.png') ?>">
     <title><?= e($titulo ?: 'Nouvellesobra') ?> · Nouvellesobra</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,7 +42,7 @@ try {
     <aside class="sidebar" id="sidebar" aria-label="Menu principal">
         <div class="sidebar-header">
             <a href="<?= url('menu') ?>" class="sidebar-logo">
-                <span class="sidebar-logo-mark">N</span>
+                <img class="sidebar-logo-mark" src="<?= url('static/img/logo-no.webp') ?>" alt="NouvellesObra">
                 <span class="sidebar-logo-text">Nouvellesobra</span>
             </a>
             <div class="sidebar-header-actions">
@@ -140,7 +142,13 @@ try {
                          overflow:auto;z-index:2000;font-size:.85rem"></div>
                 </span>
                 <a href="<?= url('menu') ?>" class="btn btn-sm btn-secundario topbar-btn-home" title="Pagina inicial"><?= icone_svg('inicio', 15) ?> <span class="topbar-texto-btn">Inicio</span></a>
-                <span class="topbar-usuario-nome" title="<?= e($_SESSION['usuario'] ?? '') ?>"><?= e($_SESSION['nome'] ?? '') ?></span>
+                <span class="usmenu" id="usmenuWrap">
+                    <button type="button" class="topbar-usuario-nome usmenu-btn" id="usmenuBtn"
+                            title="<?= e($_SESSION['usuario'] ?? '') ?>"><?= icone_svg('usuario', 14) ?> <?= e($_SESSION['nome'] ?? '') ?> <?= icone_svg('chevron', 11) ?></button>
+                    <div class="usmenu-drop" id="usmenuDrop">
+                        <a href="<?= url('minha-senha') ?>"><?= icone_svg('cadeado', 14) ?> Alterar senha</a>
+                    </div>
+                </span>
                 <a href="<?= url('logout') ?>" class="btn btn-sm topbar-btn-sair"><?= icone_svg('sair', 15) ?> <span>Sair</span></a>
             </div>
         </header>
@@ -328,6 +336,16 @@ foreach (MODULES as $g) {
     document.addEventListener('click', function (ev) {
         if (!inp.contains(ev.target) && !drop.contains(ev.target)) { drop.style.display = 'none'; }
     });
+    var umBtn = document.getElementById('usmenuBtn'),
+        umDrop = document.getElementById('usmenuDrop');
+    if (umBtn && umDrop) {
+        umBtn.addEventListener('click', function () {
+            umDrop.style.display = umDrop.style.display === 'block' ? 'none' : 'block';
+        });
+        document.addEventListener('click', function (ev) {
+            if (!umBtn.contains(ev.target) && !umDrop.contains(ev.target)) { umDrop.style.display = 'none'; }
+        });
+    }
 })();
 </script>
 <script>

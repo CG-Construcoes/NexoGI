@@ -14,6 +14,7 @@
 .fla .st-run {color:#1d4ed8;font-weight:700}
 .fla .st-ok {color:#15803d;font-weight:700}
 .fla .st-err {color:#b91c1c;font-weight:700}
+.fla .st-naut {color:#b45309;font-weight:700}
 .fla tr.div td {color:#b91c1c}
 .fla tr.errdet td {background:#fdecec;color:#b91c1c;font-size:11px;
     padding:3px 10px;white-space:normal;word-break:break-word;
@@ -43,6 +44,13 @@
 .fla tbody tr[data-id]:hover.errf td {background:#fef08a}
 .fla tbody tr[data-id]:hover.div td {background:#fde8e8}
 .fla .vazio {color:#94a3b8;text-align:center;padding:18px}
+.fla .flt {display:flex;gap:14px;align-items:end;margin:0 0 8px;
+    padding:6px 8px;background:#f4f7fb;border:1px solid #dbe4ee;border-radius:6px}
+.fla .flt label {display:flex;flex-direction:column;gap:2px;font-size:11px;
+    font-weight:700;color:#33475c}
+.fla .flt input {height:24px;width:180px;padding:0 6px;font-size:12px;
+    border:1px solid #a3b3c4;border-radius:4px}
+.fla .flt .fcnt {font-size:11px;color:#5d7185;margin-left:auto}
 </style>
 
 <div class="fla">
@@ -62,6 +70,17 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     <span class="pmsg" id="fl-pmsg"></span>
 </div>
 
+<div class="flt">
+    <label>Fornecedor <input id="fl-f-forn" autocomplete="off"
+        placeholder="parte do nome"></label>
+    <label>Centro de Negócio <input id="fl-f-centro" autocomplete="off"
+        placeholder="código ou nome"></label>
+    <label>Núcleo <input id="fl-f-nucleo" autocomplete="off"
+        placeholder="código ou nome"></label>
+    <button type="button" class="btn-sec" id="fl-f-limpar">Limpar</button>
+    <span class="fcnt" id="fl-f-count"></span>
+</div>
+
 <table class="tabela"><thead><tr>
     <th>#</th><th>Base</th><th>Centro de Custo</th><th>Pedido</th>
     <th>Fornecedor</th><th>Vl. Pedido</th>
@@ -75,11 +94,13 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     $importado = !empty($r['ImportadoEm']);
     $div = (int) ($r['QtdDiv'] ?? 0);
     $erro = trim((string) ($r['ErroImp'] ?? ''));
+    $naut = trim((string) ($r['PedAutObs'] ?? ''));
     if ($erro !== '') {
         $st = '✖ Erro';
     } else {
         $st = $importado
-            ? ($div > 0 ? '⚠ ' . $div . ' divergência(s)' : '✔ Importado')
+            ? ($naut !== '' ? '⊘ Pedido não autorizado'
+                : ($div > 0 ? '⚠ ' . $div . ' divergência(s)' : '✔ Importado'))
             : ($r['temXml'] ? 'XML disponível'
             : ($r['NF_Chave'] ? 'Chave identificada'
             : ($r['temPdf'] ? 'Aguardando importação' : 'Vazio')));
@@ -87,9 +108,14 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
     $need = $importado || $erro !== '' ? 0 : 1;
     $cls = $erro !== '' ? ' class="errf"'
         : ($importado && $div > 0 ? ' class="div"' : '');
-    $stCls = $erro !== '' || ($importado && $div > 0) ? 'st st-err' : 'st';
+    $stCls = $erro !== '' || ($importado && $div > 0) ? 'st st-err'
+        : ($importado && $naut !== '' ? 'st st-naut' : 'st');
 ?>
     <tr data-id="<?= (int) $r['AR_Temp_Id'] ?>" data-need="<?= $need ?>"<?= $cls ?>
+        data-forn="<?= e(mb_strtolower((string) ($r['Ped_Fornecedor'] ?? ''))) ?>"
+        data-centro="<?= e(mb_strtolower(
+            trim(($r['Centro_Cod'] ?? '') . ' ' . ($r['Centro_Nome'] ?? '')))) ?>"
+        data-nucleo="<?= e(mb_strtolower((string) ($r['Nucleo'] ?? ''))) ?>"
         title="Clique para abrir na inclusão de AR">
         <td><?= (int) $r['AR_Temp_Id'] ?></td>
         <td><?= e($r['Base']) ?></td>
@@ -141,6 +167,41 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         ultimosErros = [],
         NCOLS = 13,
         urlDel = <?= json_encode(url('ar-temp-excluir')) ?>;
+
+    // filtros de consulta: fornecedor / centro / nucleo (contem,
+    // case-insensitive, no texto ja exibido na linha)
+    var fForn = document.getElementById('fl-f-forn'),
+        fCen = document.getElementById('fl-f-centro'),
+        fNuc = document.getElementById('fl-f-nucleo'),
+        fCount = document.getElementById('fl-f-count');
+    function norm(s) { return (s || '').toLowerCase(); }
+    function filtrar() {
+        var a = norm(fForn.value), b = norm(fCen.value),
+            c = norm(fNuc.value), vis = 0, tot = 0;
+        document.querySelectorAll('#fl-linhas tr[data-id]')
+            .forEach(function (tr) {
+                var okF = (!a || tr.dataset.forn.indexOf(a) >= 0)
+                    && (!b || tr.dataset.centro.indexOf(b) >= 0)
+                    && (!c || tr.dataset.nucleo.indexOf(c) >= 0);
+                tr.style.display = okF ? '' : 'none';
+                var nxt = tr.nextElementSibling;
+                if (nxt && nxt.className === 'errdet') {
+                    nxt.style.display = okF ? '' : 'none';
+                }
+                tot++;
+                if (okF) { vis++; }
+            });
+        fCount.textContent = (a || b || c)
+            ? vis + ' de ' + tot + ' registro(s)' : '';
+    }
+    [fForn, fCen, fNuc].forEach(function (i) {
+        i.addEventListener('input', filtrar);
+    });
+    document.getElementById('fl-f-limpar').addEventListener('click',
+        function () {
+            fForn.value = fCen.value = fNuc.value = '';
+            filtrar();
+        });
 
     // voltar a tela anterior; se a fila foi aberta direto, vai ao menu
     document.getElementById('fl-voltar').addEventListener('click',
@@ -268,6 +329,12 @@ os dados da nota junto com as <strong>divergências Pedido × NF</strong>
         if (j.vlr !== null && j.vlr !== undefined) {
             tr.cells[5].textContent = Number(j.vlr).toLocaleString('pt-BR',
                 {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+        if (j.pedAut === false) {
+            st.className = 'st st-naut';
+            st.textContent = '⊘ Pedido não autorizado'
+                + (j.div ? ' · ' + j.div + ' div.' : '');
+            return 'ok';
         }
         if (j.div > 0) {
             tr.className = 'div';

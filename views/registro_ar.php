@@ -45,6 +45,8 @@ $fmt = static fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
 .rar .rar-selected td {background:#dceeff}
 .rar-select {border:0;background:none;color:#175da5;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .rar-tools {display:flex;gap:8px;flex-wrap:wrap;padding:8px;background:#f5f8fb}
+.rar-anex {display:inline-flex;align-items:center;min-width:75px;height:28px;justify-content:center;border:1px solid #397c80;border-radius:6px;background:linear-gradient(180deg,#43939a,#397c80);color:#fff;font-size:12px;font-weight:600;text-decoration:none;padding:0 14px;box-sizing:border-box}
+.rar-anex[disabled] {opacity:.45;cursor:default;pointer-events:none}
 .rar button:disabled {opacity:.45;cursor:not-allowed}
 .rar-note {font-size:12px;color:#64748b;margin:0}
 .rar [hidden] {display:none!important}
@@ -74,8 +76,8 @@ $desc = $cab ? ($campo === 'centro' ? $cab['Centro_Nome'] : $cab['Cre_RazSoc'] .
 <label>CIB<input readonly value="<?= e($cab['Obra_CIB'] ?? '') ?>"></label>
 <div class="rar-acoes">
 <a class="rar-btn-inc" href="<?= e(url('registro-ar-incluir')) ?>">Incluir</a>
-<button type="button" class="rar-btn rar-btn-alt"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Alterar o AR carregado' : 'Carregue um AR para alterar' ?>">Alterar</button>
-<button type="button" class="rar-btn rar-btn-exc"<?= $cab ? '' : ' disabled' ?> title="<?= $cab ? 'Excluir o AR carregado' : 'Carregue um AR para excluir' ?>">Excluir</button>
+<button type="button" class="rar-btn rar-btn-alt" disabled title="Indisponível nesta etapa — em desenvolvimento">Alterar</button>
+<button type="button" class="rar-btn rar-btn-exc" disabled title="Indisponível nesta etapa — em desenvolvimento">Excluir</button>
 </div>
 </div>
 </div>
@@ -127,10 +129,32 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
 <?php if (!$parcelas): ?><tr><td colspan="8">Nenhuma parcela para exibir.</td></tr><?php endif; ?>
 </tbody><tfoot><tr><th colspan="6">Total</th><th class="col-valor"><?= e($fmt(array_sum(array_column($parcelas, 'TitaPag_Valor')))) ?></th><th></th></tr></tfoot></table></div></div>
 <?php endforeach; ?></section>
+<section class="rar-section"><h2>Observação da AR</h2>
+<p style="padding:6px 10px"><span id="rar-obs-txt"><?= e(trim((string) ($cab['AR_Observacao'] ?? ''))) ?></span></p></section>
+<section class="rar-section"><h2>Qualificação do Fornecedor</h2>
+<?php $avals = $ar['avals'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero']; $it = $avals[$n] ?? []; ?>
+<div class="rar-aval-view" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>
+<p class="rar-note" style="padding:6px 10px">Pontuação da entrega: <strong class="rar-aval-nota"><?= $doc['Ent_PontuacaoAvaliacao'] !== null ? e($fmt($doc['Ent_PontuacaoAvaliacao'])) : 'sem pontuação registrada' ?></strong></p>
+<?php if ($it): ?><div class="rar-grid"><table class="tabela"><thead><tr><th>Item</th><th>Descrição</th><th>Pontuação</th></tr></thead><tbody>
+<?php foreach ($it as $i): ?><tr><td><?= e(trim((string) $i['txt']) !== '' ? $i['txt'] : $i['cod']) ?></td><td><?= e($i['descr']) ?></td><td class="col-valor rar-aval-pont" data-cod="<?= e($i['cod']) ?>" data-peso="<?= e((string) $i['peso']) ?>"><?= e($fmt($i['pont'])) ?></td></tr><?php endforeach; ?>
+</tbody></table></div><?php else: ?><p class="rar-note">Documento sem avaliação registrada.</p><?php endif; ?>
+<p class="rar-note" style="padding:6px 10px"><strong>Obs. avaliação do fornecedor:</strong> <span class="rar-aval-txt"><?= e($doc['avalObs'] ?? '') ?></span></p>
+</div>
+<?php endforeach; ?></section>
 <footer class="rar-footer">
-<?php if ($cab && trim((string) $cab['AR_Observacao']) !== ''): ?><p><strong>Obs. AR:</strong> <?= e($cab['AR_Observacao']) ?></p><?php endif; ?>
 <?php foreach ($docs as $doc): ?><p class="rar-note" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>Criado por: <?= e($doc['Audit_Insert_UserName']) ?> — <?= e(data_br((string) $doc['Audit_Insert_Date'], true)) ?> | Última alteração: <?= e($doc['Audit_UserName']) ?> — <?= e(data_br((string) $doc['Audit_LastChange'], true)) ?></p><?php endforeach; ?>
-<div class="rar-tools" style="margin-top:10px"><?php foreach (['Parcelas','Pedido','Medições','Solicitação','Obs. AR','Qualidade','Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
+<?php $anexos = $ar['anexos'] ?? []; foreach ($docs as $doc): $n = (int) $doc['Ent_Numero'];
+    $lst = $anexos[$n] ?? []; ?>
+<div class="rar-tools" data-rar-panel="<?= e($doc['Ent_Numero']) ?>"<?= (string) $doc['Ent_Numero'] !== $primeiro ? ' hidden' : '' ?>>
+<?php if (!empty($doc['temXml'])): ?><a class="rar-anex" target="_blank" href="<?= e(url('ar-doc-arquivo', ['base' => $base, 'ent' => $n, 'tipo' => 'xml'])) ?>">XML</a><?php endif; ?>
+<?php foreach ($lst as $anx): $lbl = trim((string) $anx['ds']);
+    $rot = str_starts_with(strtoupper($lbl), 'BOLETO') ? 'Boleto' : 'Nota Fiscal';
+    if ($lbl !== '' && $rot === 'Nota Fiscal' && count($lst) > 1) { $rot = $lbl; }
+    ?><a class="rar-anex" target="_blank" title="<?= e($lbl) ?>" href="<?= e(url('ar-doc-arquivo', ['base' => $base, 'ent' => $n, 'tipo' => 'dig', 'item' => $anx['DocDigItem_Numero']])) ?>"><?= e($rot) ?></a><?php endforeach; ?>
+<?php if (empty($doc['temXml']) && !$lst): ?><span class="rar-note">Sem anexos digitalizados neste documento.</span><?php endif; ?>
+</div>
+<?php endforeach; ?>
+<div class="rar-tools" style="margin-top:10px"><?php foreach (['Pedido','Medições','Solicitação'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?><button type="button" id="rar-btn-obs" title="Incluir/alterar a observação do AR">Obs. AR</button><button type="button" id="rar-btn-classif" title="Ver a classificação orçamentária dos itens do documento">Classificação</button><?php foreach (['Imprimir','Gerar PDF'] as $label): ?><button type="button" disabled title="Indisponível nesta etapa de consulta"><?= e($label) ?></button><?php endforeach; ?></div>
 <div class="rar-confirm"><button type="button" disabled>Confirmar</button><button type="button" disabled>Cancelar</button></div>
 </footer>
 </div>
@@ -328,5 +352,208 @@ $parcelas = array_values(array_filter($ar['parcelas'] ?? [], fn($r) => $r['Ent_N
             });
         });
     });
+})();
+</script>
+
+<dialog id="rar-obs-modal" class="rar-modal" aria-labelledby="rar-obs-titulo">
+<h2 id="rar-obs-titulo">Observação do AR <?= e($cab['AR_Numero'] ?? '') ?></h2>
+<div class="rar-modal-body">
+<textarea id="rar-obs-campo" rows="6" style="width:100%;box-sizing:border-box" maxlength="4000"></textarea>
+<p class="rar-note" id="rar-obs-status" role="status"></p>
+</div>
+<div class="rar-modal-actions"><button type="button" id="rar-obs-salvar">Confirmar</button><button type="button" id="rar-obs-fechar">Cancelar</button></div>
+</dialog>
+<dialog id="rar-cls-modal" class="rar-modal" aria-labelledby="rar-cls-titulo" style="max-width:980px">
+<h2 id="rar-cls-titulo">Classificação do Item — Doc. <span id="rar-cls-doc"></span></h2>
+<div class="rar-modal-body">
+<div id="rar-cls-itens" style="overflow:auto;max-height:55vh"></div>
+<p class="rar-note" id="rar-cls-status" role="status"></p>
+</div>
+<div class="rar-modal-actions"><button type="button" id="rar-cls-fechar">Fechar</button></div>
+</dialog>
+<script>
+(function () {
+    var CSRF = <?= json_encode(csrf_token()) ?>;
+    var BASE = <?= json_encode($base) ?>;
+    var ARNUM = <?= (int) ($cab['AR_Numero'] ?? 0) ?>;
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function docSel() {
+        var tr = document.querySelector('tr.rar-selected[data-rar-doc]');
+        return tr ? tr.dataset.rarDoc : '';
+    }
+    /* ---- Obs. AR ---- */
+    var dlgObs = document.getElementById('rar-obs-modal');
+    document.getElementById('rar-btn-obs').addEventListener('click', function () {
+        document.getElementById('rar-obs-campo').value =
+            document.getElementById('rar-obs-txt').textContent;
+        document.getElementById('rar-obs-status').textContent = '';
+        dlgObs.showModal();
+    });
+    document.getElementById('rar-obs-fechar').addEventListener('click', function () { dlgObs.close(); });
+    document.getElementById('rar-obs-salvar').addEventListener('click', function () {
+        var st = document.getElementById('rar-obs-status');
+        var txt = document.getElementById('rar-obs-campo').value;
+        st.textContent = 'Salvando…';
+        fetch('ar/obs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({base: BASE, ar: ARNUM, obs: txt, csrf: CSRF})})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha ao gravar.'); }
+                document.getElementById('rar-obs-txt').textContent = txt;
+                dlgObs.close();
+            })
+            .catch(function (e) { st.textContent = e.message; });
+    });
+    /* ---- Classificacao orcamentaria dos itens (somente leitura nesta tela) ---- */
+    var dlgCls = document.getElementById('rar-cls-modal');
+    var clsEnt = '';
+    var CLS = null;
+    function clsOpts(list, sel) {
+        var h = '<option value=""></option>';
+        var found = !sel;
+        list.forEach(function (o) {
+            if (o.cod === sel) { found = true; }
+            h += '<option value="' + esc(o.cod) + '"'
+                + (o.cod === sel ? ' selected' : '')
+                + '>' + esc(o.titulo) + '</option>';
+        });
+        if (!found) {
+            h += '<option value="' + esc(sel) + '" selected>'
+                + esc(sel + ' - (fuera de catálogo)') + '</option>';
+        }
+        return h;
+    }
+    function clsSyncCod(div, cls, cod) {
+        div.querySelector('input.' + cls + '-cod').value = cod;
+    }
+    function clsFillSub(div) {
+        var a = div.querySelector('select.cls-ass').value;
+        var g = div.querySelector('select.cls-go').value;
+        var sg = div.querySelector('select.cls-sub');
+        var keep = sg.value;
+        sg.innerHTML = clsOpts(CLS.subgos.filter(function (s) {
+            return s.assunto === a && s.go === g;
+        }), keep);
+        clsSyncCod(div, 'cls-sub', sg.value);
+    }
+    function clsFillGo(div) {
+        var a = div.querySelector('select.cls-ass').value;
+        var g = div.querySelector('select.cls-go');
+        var keep = g.value;
+        g.innerHTML = clsOpts(CLS.gos.filter(function (o) {
+            return o.assunto === a;
+        }), keep);
+        clsSyncCod(div, 'cls-go', g.value);
+        clsFillSub(div);
+    }
+    function clsCenOpts(sel) {
+        var h = '';
+        CLS.centros.forEach(function (c) {
+            h += '<option value="' + esc(c.codc) + '" data-e="' + esc(c.emp)
+                + '" data-f="' + esc(c.fil) + '" data-c="' + esc(c.cc) + '"'
+                + (c.codc === sel ? ' selected' : '') + '>' + esc(c.codc) + '</option>';
+        });
+        return h;
+    }
+    function clsCenNome(tr) {
+        var sel = tr.querySelector('select.cls-cen');
+        var c = CLS.centros.find(function (x) { return x.codc === sel.value; });
+        tr.querySelector('.cls-cen-nome').textContent = c ? c.nome : '';
+    }
+    function clsTotais(div) {
+        var sp = 0, sv = 0;
+        div.querySelectorAll('table.cls-apl tbody tr').forEach(function (tr) {
+            sp += parseFloat(tr.querySelector('.cls-perc').value) || 0;
+            sv += parseFloat(tr.querySelector('.cls-val').value) || 0;
+        });
+        div.querySelector('.cls-tot-perc').textContent = sp.toLocaleString('pt-BR',
+            {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        div.querySelector('.cls-tot-val').textContent = sv.toLocaleString('pt-BR',
+            {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+    function clsSeqs(div) {
+        var n = 0;
+        div.querySelectorAll('table.cls-apl tbody tr').forEach(function (tr) {
+            n++;
+            tr.cells[0].textContent = ('00' + n).slice(-3);
+        });
+    }
+    function clsAplRow(div, ap) {
+        var tb = div.querySelector('table.cls-apl tbody');
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td></td>'
+            + '<td><select class="cls-cen" style="min-width:110px" disabled>' + clsCenOpts(ap ? ap.codc : null) + '</select></td>'
+            + '<td class="cls-cen-nome"></td>'
+            + '<td><input type="number" class="cls-perc" step="0.01" min="0" max="100" style="width:80px" value="' + (ap && ap.perc != null ? ap.perc : '') + '" readonly></td>'
+            + '<td><input type="number" class="cls-val" step="0.01" min="0" style="width:110px" value="' + (ap && ap.valor != null ? ap.valor : '') + '" readonly></td>'
+            + '<td></td>';
+        tb.appendChild(tr);
+        clsCenNome(tr);
+    }
+    function clsItemBlock(i) {
+        var div = document.createElement('div');
+        div.className = 'rar-cls-item';
+        div.dataset.entitem = i.EntItem_Numero;
+        div.style.cssText = 'border:1px solid #cfd8dc;border-radius:6px;padding:10px;margin-bottom:12px';
+        div.innerHTML = '<p style="margin:0 0 8px;font-size:12px;font-weight:600">'
+            + 'Item ' + esc(i.EntItem_Item || '') + ' — ' + esc(i.espec || '') + '</p>'
+            + '<div style="margin-bottom:8px">'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:170px;min-width:170px;font-size:12px">Assunto</label>'
+            + '<input class="cls-ass-cod" readonly style="width:70px;min-width:70px;text-align:right">'
+            + '<select class="cls-ass" style="flex:1" disabled>' + clsOpts(CLS.assuntos, i.assunto) + '</select></div>'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:170px;min-width:170px;font-size:12px">Grupo Orçamentário</label>'
+            + '<input class="cls-go-cod" readonly style="width:70px;min-width:70px;text-align:right">'
+            + '<select class="cls-go" style="flex:1" disabled></select></div>'
+            + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
+            + '<label style="width:170px;min-width:170px;font-size:12px">SubGrupo Orçamentário</label>'
+            + '<input class="cls-sub-cod" readonly style="width:70px;min-width:70px;text-align:right">'
+            + '<select class="cls-sub" style="flex:1" disabled></select></div>'
+            + '</div>'
+            + '<div class="rar-grid"><table class="tabela cls-apl"><thead><tr>'
+            + '<th>Item</th><th>Centro</th><th>Nome do Centro de Negócio</th><th>%</th><th>Valor</th><th></th>'
+            + '</tr></thead><tbody></tbody><tfoot><tr><th colspan="3">Total</th>'
+            + '<th class="cls-tot-perc col-valor"></th><th class="cls-tot-val col-valor"></th><th></th></tr></tfoot></table></div>';
+        clsSyncCod(div, 'cls-ass', i.assunto || '');
+        clsFillGo(div);
+        div.querySelector('select.cls-go').value = i.go || '';
+        clsSyncCod(div, 'cls-go', i.go || '');
+        clsFillSub(div);
+        div.querySelector('select.cls-sub').value = i.subgo || '';
+        clsSyncCod(div, 'cls-sub', i.subgo || '');
+        (i.apl || []).forEach(function (ap) { clsAplRow(div, ap); });
+        clsSeqs(div);
+        clsTotais(div);
+        return div;
+    }
+    document.getElementById('rar-btn-classif').addEventListener('click', function () {
+        var ent = docSel();
+        if (!ent) { return; }
+        clsEnt = ent;
+        document.getElementById('rar-cls-doc').textContent = ent;
+        var st = document.getElementById('rar-cls-status');
+        st.textContent = 'Carregando…';
+        document.getElementById('rar-cls-itens').innerHTML = '';
+        dlgCls.showModal();
+        fetch('ar-classif-get?base=' + encodeURIComponent(BASE) + '&ent=' + encodeURIComponent(ent))
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { throw new Error(d.erro || 'Falha na consulta.'); }
+                CLS = d;
+                var box = document.getElementById('rar-cls-itens');
+                d.itens.forEach(function (i) { box.appendChild(clsItemBlock(i)); });
+                if (!d.itens.length) {
+                    box.innerHTML = '<p class="rar-note">Documento sem itens.</p>';
+                }
+                st.textContent = '';
+            })
+            .catch(function (e) { st.textContent = e.message; });
+    });
+    document.getElementById('rar-cls-fechar').addEventListener('click', function () { dlgCls.close(); });
 })();
 </script>
