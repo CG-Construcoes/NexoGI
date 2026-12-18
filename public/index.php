@@ -11,8 +11,16 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // Permissao por tela: rotas mapeadas exigem acesso via grupos do usuario
 // (msoft.UsuarioGrupoMembro -> UsuarioGrupoTelas; admin sempre passa).
 $ROTAS_TELA = [
+    'insumos' => 'insumos',
+    'dev-insumos' => 'insumos',
+    'avaliacao-fornecedores' => 'avaliacao-fornecedores',
+    'dev-avaliacao' => 'avaliacao-fornecedores',
+    'ins-imagem' => 'insumos',
     'registro-ar' => 'registro-ar',
     'registro-ar-incluir' => 'registro-ar',
+    'ar-doc-arquivo' => 'registro-ar',
+    'ar-classif-get' => 'registro-ar',
+    'ar/obs' => 'registro-ar',
     'ar-digital' => 'registrar-nf',
     'registrar-nf' => 'registrar-nf',
     'ar-foto' => 'registrar-nf',
@@ -28,6 +36,7 @@ $ROTAS_TELA = [
     'ar-temp-excluir' => 'ar-fila',
     'ar-temp-chave' => 'ar-fila',
     'ar-imp-reg' => 'registro-ar',
+    'ar-imp-itens' => 'registro-ar',
     'ar-incluir-gravar' => 'registro-ar',
     'ar-temp-limpar' => 'registro-ar',
     'ar-fila' => 'ar-fila',
@@ -42,6 +51,10 @@ $ROTAS_TELA = [
     'dev-anexo' => 'dev-kanban',
     'dev-anexo-del' => 'dev-kanban',
     'dev-evento-add' => 'dev-kanban',
+    'dev-tarefa-add' => 'dev-kanban',
+    'dev-tarefa-toggle' => 'dev-kanban',
+    'dev-tarefa-del' => 'dev-kanban',
+    'dev-card-arquivar' => 'dev-kanban',
     'dev-evolucao' => 'dev-evolucao',
     'dev-semana-nota' => 'dev-evolucao',
     'dev-apresentacao' => 'dev-apresentacao',
@@ -1553,6 +1566,100 @@ switch ($rota) {
             'erro' => $erro, 'descFiltro' => $descFiltro]);
         break;
 
+    case 'ar-doc-arquivo':
+        exigir_login();
+        rar_beta_gate();
+        // Serve anexos do documento do AR: tipo=xml -> Ent_XML;
+        // tipo=dig -> DocDigItem_Imagem (PDF/imagem digitalizada).
+        try {
+            $banco = rar_banco((string) ($_GET['base'] ?? ''));
+            $ent = (int) ($_GET['ent'] ?? 0);
+            $tipo = (string) ($_GET['tipo'] ?? '');
+            if ($ent <= 0 || !in_array($tipo, ['xml', 'dig'], true)) {
+                throw new InvalidArgumentException('[AR-403] Parâmetros inválidos.');
+            }
+            $pdo = conexao($banco);
+            if ($tipo === 'xml') {
+                $st = $pdo->prepare('SELECT CONVERT(varchar(max), Ent_XML) x
+                    FROM Documento_de_Entrada WHERE Ent_Numero = ?');
+                $st->execute([$ent]);
+                $xml = (string) $st->fetchColumn();
+                if ($xml === '') {
+                    throw new RuntimeException('[AR-404] Documento sem XML gravado.');
+                }
+                header('Content-Type: application/xml; charset=UTF-8');
+                header('Content-Disposition: inline; filename="doc-' . $ent . '.xml"');
+                echo $xml;
+                exit;
+            }
+            $item = (int) ($_GET['item'] ?? 1);
+            $st = $pdo->prepare('SELECT di.DocDigItem_Imagem,
+                RTRIM(di.DocDigItem_Classname) cl,
+                RTRIM(di.DocDigItem_Descricao) ds
+                FROM Documentos_Digitalizados_Item di
+                JOIN Documento_de_Entrada d ON d.DocDig_Numero = di.DocDig_Numero
+                WHERE d.Ent_Numero = ? AND di.DocDigItem_Numero = ?');
+            $st->execute([$ent, $item]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row || $row['DocDigItem_Imagem'] === null) {
+                throw new RuntimeException('[AR-405] Anexo não encontrado.');
+            }
+            $bin = $row['DocDigItem_Imagem'];
+            $mime = 'application/pdf';
+            if (substr_compare($bin, 'PK', 0, 2) === 0) {
+                $mime = 'application/zip';
+            } elseif (substr_compare($bin, "��", 0, 2) === 0) {
+                $mime = 'image/jpeg';
+            } elseif (substr_compare($bin, "�PNG", 0, 4) === 0) {
+                $mime = 'image/png';
+            }
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: inline; filename="'
+                . ($row['ds'] !== '' ? preg_replace('/[^\w.-]+/', '-', $row['ds']) : 'anexo')
+                . '.' . ($mime === 'application/pdf' ? 'pdf' : 'bin') . '"');
+            echo $bin;
+        } catch (Throwable $t) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $t->getMessage();
+        }
+        exit;
+
+
+    case 'ar/obs':
+        // Inclui/altera AR_Observacao — botao "Obs. AR" da consulta.
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=utf-8');
+        try {
+            $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            if (($in['csrf'] ?? '') !== csrf_token()) {
+                throw new InvalidArgumentException('CSRF invalido.');
+            }
+            rar_obs_salvar((string) ($in['base'] ?? ''), (int) ($in['ar'] ?? 0),
+                (string) ($in['obs'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()]);
+        }
+        exit;
+
+
+    case 'ar-classif-get':
+        // Classificacao orcamentaria dos itens do documento (JSON).
+        exigir_login();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            echo json_encode(['ok' => true]
+                + rar_classif_get((string) ($_GET['base'] ?? ''),
+                    (int) ($_GET['ent'] ?? 0)), JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
     case 'registro-ar-incluir':
         exigir_login();
         rar_beta_gate();
@@ -1570,7 +1677,7 @@ switch ($rota) {
     case 'consulta-ccusto':
         // Subconsulta padrao de Centro de Custo (pacote compartilhado).
         // ctx=ar -> usa as bases de treino do beta do AR; demais -> env().
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1627,7 +1734,7 @@ switch ($rota) {
 
     case 'consulta-fornecedor':
         // Subconsulta padrao de Fornecedor ("Consulta Credores" do legado).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1674,7 +1781,7 @@ switch ($rota) {
 
     case 'consulta-natureza':
         // Subconsulta padrao de Natureza da Operacao (Natureza_Fiscal).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1711,7 +1818,7 @@ switch ($rota) {
 
     case 'consulta-municipio':
         // Lista de Municipios do ERP para o combo "Municipio de Consumo" da tela de AR.
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1732,9 +1839,56 @@ switch ($rota) {
         }
         exit;
 
+    case 'consulta-insumos':
+        // Subconsulta padrao de Insumos — SELECT replica
+        // traces/Consulta_Insumo.trc (prefixo, sem '00'/obsoletos).
+        exigir_login_json();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $ctx = (string) ($_GET['ctx'] ?? '');
+        if ($ctx === 'ar') {
+            rar_beta_gate();
+        }
+        $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA', 'TODAS'], true)
+            ? $_GET['base'] : 'CONV';
+        $bases = $base === 'TODAS' ? ['CONV', 'MGA'] : [$base];
+        $dbDe = static function (string $b) use ($ctx): string {
+            return $ctx === 'ar' ? rar_banco($b) : banco_da_base($b);
+        };
+        try {
+            if (($_GET['opcoes'] ?? '') === '1') {
+                $ops = [];
+                foreach ($bases as $b) { $ops[$b] = ins_opcoes($dbDe($b)); }
+                echo json_encode(['ok' => true, 'opcoes' => $ops],
+                    JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+            $f = [];
+            foreach (['espec','codigo','inativos','sub','classe','grupo','caract',
+                      'unid','ncm','pis','obs','mig','ess','pat','exe','lic',
+                      'ucomp','ucompj','udoc','usol','unus','di','df','origem',
+                      'gruorigem','ref'] as $c) {
+                $f[$c] = is_string($_GET[$c] ?? '') ? trim($_GET[$c] ?? '') : '';
+            }
+            $linhas = [];
+            foreach ($bases as $b) {
+                foreach (ins_buscar($dbDe($b), $f) as $r) {
+                    $r['base'] = $b;
+                    $linhas[] = $r;
+                }
+            }
+            echo json_encode(['ok' => true, 'linhas' => $linhas],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
     case 'consulta-pedido':
         // Subconsulta padrao de Pedidos (pedidos_query ja recebe o banco).
-        exigir_login();
+        exigir_login_json();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $ctx = (string) ($_GET['ctx'] ?? '');
@@ -1773,7 +1927,7 @@ switch ($rota) {
 
     case 'ar-pedido-itens':
         // Itens de um Pedido para comparar com a NF na inclusao de AR (beta — treino).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1782,21 +1936,21 @@ switch ($rota) {
         $ped = trim((string) ($_GET['pedido'] ?? ''));
         if ($ped === '') {
             http_response_code(400);
-            echo json_encode(['ok' => false, 'erro' => 'Informe o número do pedido.']);
+            echo json_encode(['ok' => false, 'erro' => '[AR-101] Informe o número do pedido.']);
             exit;
         }
         $centro = trim((string) ($_GET['centro'] ?? ''));
         if ($centro === '') {
             http_response_code(400);
             echo json_encode(['ok' => false,
-                'erro' => 'Selecione o Centro de Negócio antes de informar o pedido.']);
+                'erro' => '[AR-102] Selecione o Centro de Negócio antes de informar o pedido.']);
             exit;
         }
         try {
             $d = pedido_detalhe($base, $ped, rar_banco($base), $centro);
             if (!$d) {
                 echo json_encode(['ok' => false,
-                    'erro' => 'Pedido não encontrado para este Centro de Negócio nesta base.'],
+                    'erro' => '[AR-103] Pedido não encontrado para este Centro de Negócio nesta base.'],
                     JSON_INVALID_UTF8_SUBSTITUTE);
                 exit;
             }
@@ -1814,7 +1968,7 @@ switch ($rota) {
         // De-para aprendido fornecedor+cProd -> insumo-sub (CGGestao.msoft).
         // GET: ?base=&cre=&cprods=a,b,c  -> {ok, mapa:{cProd:{insumo,xprod}}}
         // POST (json ou form): {base, cre, cprod, xprod, insumo, espec}
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1827,7 +1981,7 @@ switch ($rota) {
                 $cprod = trim((string) ($b['cprod'] ?? ''));
                 $insumo = trim((string) ($b['insumo'] ?? ''));
                 if ($base === '' || $cre === '' || $cprod === '' || $insumo === '') {
-                    throw new InvalidArgumentException('Dados incompletos.');
+                    throw new InvalidArgumentException('[AR-104] Dados incompletos.');
                 }
                 ia_salvar($base, $cre, $cprod,
                     (string) ($b['xprod'] ?? ''), $insumo,
@@ -1864,13 +2018,13 @@ switch ($rota) {
 
     case 'ar-transmitir':
         // Filas locais agora ficam na faixa amarela do proprio registrar-nf
-        exigir_login();
+        exigir_login_json();
         redirecionar('registrar-nf');
         exit;
 
     case 'ar-fila':
         // Fila de capturas do AR Digital — listagem p/ importacao em lote.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         render('ar_fila', ['titulo' => 'Pedidos Importados — fila AR',
             'regs' => af_listar_tudo()]);
@@ -1880,7 +2034,7 @@ switch ($rota) {
         // Recebe a foto do close-up da chave e devolve os 44 digitos
         // lidos por OCR (realce incluso) — usado pela tela registrar-nf
         // para mostrar a chave ainda no cadastro.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1888,7 +2042,7 @@ switch ($rota) {
             $f = ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
                 ? $_FILES['foto']['tmp_name'] : null;
             if ($f === null) {
-                throw new InvalidArgumentException('Foto não enviada.');
+                throw new InvalidArgumentException('[AR-105] Foto não enviada.');
             }
             $chave = af_chave_da_foto($f);
             echo json_encode(['ok' => $chave !== null, 'chave' => $chave],
@@ -1903,7 +2057,7 @@ switch ($rota) {
         // Recebe fotos[]/pdf/xml + dados do pedido e grava em msoft.AR_Temp.
         // As fotos viram UM pdf pesquisavel (tesseract+pdfunite); a chave e
         // extraida do XML (preferencia) ou do OCR do pdf/fotos.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -1915,11 +2069,11 @@ switch ($rota) {
             $pedido = (int) ($_POST['pedido'] ?? 0);
             if ($base === '' || $centro === '' || $pedido <= 0) {
                 throw new InvalidArgumentException(
-                    'Informe base, centro de custo e número do pedido.');
+                    '[AR-106] Informe base, centro de custo e número do pedido.');
             }
             if (!usuario_centro_ok($base, $centro)) {
                 throw new InvalidArgumentException(
-                    'Seu usuário não tem acesso a este centro de custo.');
+                    '[AR-107] Seu usuário não tem acesso a este centro de custo.');
             }
             // Envio leve: fotos (+pdf anexado) vao num ZIP para NF_Pdf;
             // PDF pesquisavel e chave sao gerados depois, no "Carregar"
@@ -1955,7 +2109,7 @@ switch ($rota) {
             }
             if (!$imgs && !$pdfAnexo && $xml === '') {
                 throw new InvalidArgumentException(
-                    'Anexe ao menos uma foto ou PDF da nota.');
+                    '[AR-108] Anexe ao menos uma foto ou PDF da nota.');
             }
             $blob = '';
             // foto dedicada da chave: o celular tenta o codigo de barras
@@ -2035,7 +2189,7 @@ switch ($rota) {
 
     case 'ar-temp':
         // Lista os envios do mobile p/ base+centro+pedido (botao Carregar).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2056,14 +2210,14 @@ switch ($rota) {
 
     case 'ar-temp-reg':
         // Um registro da fila (chave + xml + campos) p/ preencher a inclusao.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $r = af_get((int) ($_GET['id'] ?? 0));
         if (!$r) {
             http_response_code(404);
-            echo json_encode(['ok' => false, 'erro' => 'Registro não encontrado.']);
+            echo json_encode(['ok' => false, 'erro' => '[AR-201] Registro não encontrado.']);
             exit;
         }
         echo json_encode(['ok' => true, 'reg' => $r],
@@ -2073,14 +2227,14 @@ switch ($rota) {
     case 'ar-temp-converter':
         // POST {id}: gera o PDF pesquisavel das fotos e extrai a chave
         // de acesso (roda sob demanda no "Carregar" da inclusao).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-202] Registro inválido.');
             }
             echo json_encode(['ok' => true, 'chave' => af_processar($id)],
                 JSON_INVALID_UTF8_SUBSTITUTE);
@@ -2095,14 +2249,14 @@ switch ($rota) {
         // POST {id}: pipeline completo do "Importar Dados" da fila —
         // pdf->chave, XML pela SEFAZ/Sefin (certificados A1), parse,
         // grava AR_Imp* e calcula as divergencias Pedido x NF.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-203] Registro inválido.');
             }
             $r = af_importar($id, true);
             if (!$r['ok']) {
@@ -2122,22 +2276,22 @@ switch ($rota) {
         // POST {id} + arquivo 'xml': anexa o XML baixado manualmente
         // (SEFAZ fora de prazo / meudanfe sem retorno) e ja roda o
         // pipeline de importacao com ele.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-204] Registro inválido.');
             }
             if (($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE)
                     !== UPLOAD_ERR_OK) {
-                throw new InvalidArgumentException('Envie o arquivo XML.');
+                throw new InvalidArgumentException('[AR-301] Envie o arquivo XML.');
             }
             $xml = (string) file_get_contents($_FILES['xml']['tmp_name']);
             if (!str_contains($xml, '<')) {
-                throw new InvalidArgumentException('Arquivo não é XML.');
+                throw new InvalidArgumentException('[AR-302] Arquivo não é XML.');
             }
             af_xml_atualizar($id, $xml);
             $r = af_importar($id, true);
@@ -2156,7 +2310,7 @@ switch ($rota) {
         // POST {id, chave}: digita/corrige a chave na fila (scanner/OCR
         // nao leu ou leu errado). Valida e limpa o erro — a linha volta
         // a ser importavel pelo lote ou pelo retry.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2164,11 +2318,11 @@ switch ($rota) {
             $id = (int) ($_POST['id'] ?? 0);
             $dig = preg_replace('/\D/', '', (string) ($_POST['chave'] ?? ''));
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-205] Registro inválido.');
             }
             if (!ar_chave_valida($dig)) {
                 throw new InvalidArgumentException(
-                    'Chave inválida (mês/modelo/dígito não conferem).');
+                    '[AR-303] Chave inválida (mês/modelo/dígito não conferem).');
             }
             execute('UPDATE msoft.AR_Temp SET NF_Chave = ?, ErroImp = NULL
                 WHERE AR_Temp_Id = ?', [$dig, $id]);
@@ -2183,21 +2337,31 @@ switch ($rota) {
     case 'ar-imp-reg':
         // Dados importados de um registro da fila (AR_Imp*) p/ preencher
         // a tela de inclusao — ja parseados, sem devolver o XML.
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         $id = (int) ($_GET['id'] ?? 0);
         $imp = af_imp_get($id);
         $reg = query('SELECT AR_Temp_Id, Pedido_CentroNumero, NF_Chave,
-                ErroImp,
+                ErroImp, PedAutObs, Base, Centro_Cod,
                 CASE WHEN NF_Pdf IS NULL THEN 0 ELSE 1 END temPdf
             FROM msoft.AR_Temp WHERE AR_Temp_Id = ?', [$id]);
         if (!$reg) {
             http_response_code(404);
             echo json_encode(['ok' => false,
-                'erro' => 'Registro não encontrado.']);
+                'erro' => '[AR-206] Registro não encontrado.']);
             exit;
+        }
+        // pedido autorizado depois da importacao? limpa a obs —
+        // o registro volta ao fluxo normal (a auditoria ja registrou)
+        if (trim((string) ($reg[0]['PedAutObs'] ?? '')) !== ''
+            && af_ped_autorizado((string) $reg[0]['Base'],
+                (string) $reg[0]['Centro_Cod'],
+                (int) $reg[0]['Pedido_CentroNumero']) === true) {
+            execute('UPDATE msoft.AR_Temp SET PedAutObs = NULL
+                WHERE AR_Temp_Id = ?', [$id]);
+            $reg[0]['PedAutObs'] = null;
         }
         // sem importacao (imp=null) a tela ainda recebe chave + pdf p/
         // preenchimento manual
@@ -2205,17 +2369,73 @@ switch ($rota) {
             'reg' => $reg[0]], JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
 
-    case 'ar-incluir-gravar':
-        // POST {id}: gravacao REAL do AR na base ERP (treino em beta) —
-        // port do trace "Inclusao de AR nfs.trc" (rarg_incluir).
-        exigir_login();
+    case 'ar-imp-itens':
+        // POST {id, itens(json)}: persiste o estado final da comparacao —
+        // ITEM associado ao pedido (Ped_Item) + quantidades/valores
+        // reescalados pela QTD da AR (recebimento parcial com saldo).
+        // A gravacao do AR (rarg_incluir) usa estes valores.
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
+            if (!csrf_valido()) {
+                throw new InvalidArgumentException(
+                    '[SEG-001] Sessão expirada — recarregue a tela e tente novamente.');
+            }
+            $id = (int) ($_POST['id'] ?? 0);
+            $itens = json_decode((string) ($_POST['itens'] ?? '[]'), true);
+            if ($id <= 0 || !is_array($itens)) {
+                throw new InvalidArgumentException('[AR-207] Dados inválidos.');
+            }
+            $imp = af_imp_get($id);
+            if (!$imp) {
+                throw new InvalidArgumentException(
+                    '[AR-304] Importe o XML antes de ajustar os itens.');
+            }
+            $impId = (int) $imp['AR_Imp_Id'];
+            $seqs = [];
+            foreach ($imp['itens'] as $ii) {
+                $seqs[(int) $ii['Seq']] = true;
+            }
+            $n = 0;
+            foreach ($itens as $it) {
+                $seq = (int) ($it['seq'] ?? 0);
+                $pedIx = (int) ($it['pedIx'] ?? 0);
+                if (!isset($seqs[$seq]) || $pedIx < 1) { continue; }
+                execute('UPDATE msoft.AR_Imp_Item
+                    SET Ped_Item = ?, Qtd = ?, Vlr_Prod = ?,
+                        Vlr_IPI = ?, Vlr_Desc = ?
+                    WHERE AR_Imp_Id = ? AND Seq = ?',
+                    [$pedIx, (float) ($it['qtd'] ?? 0),
+                     (float) ($it['vprod'] ?? 0), (float) ($it['vipi'] ?? 0),
+                     (float) ($it['vdesc'] ?? 0), $impId, $seq]);
+                $n++;
+            }
+            echo json_encode(['ok' => true, 'itens' => $n],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (Throwable $t) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => $t->getMessage()],
+                JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        exit;
+
+    case 'ar-incluir-gravar':
+        // POST {id}: gravacao REAL do AR na base ERP (treino em beta) —
+        // port do trace "Inclusao de AR nfs.trc" (rarg_incluir).
+        exigir_login_json();
+        rar_beta_gate();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        try {
+            if (!csrf_valido()) {
+                throw new InvalidArgumentException(
+                    '[SEG-001] Sessão expirada — recarregue a tela e tente novamente.');
+            }
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-501] Registro inválido.');
             }
             $r = rarg_incluir($id);
             if (!$r['ok']) {
@@ -2232,7 +2452,7 @@ switch ($rota) {
     case 'ar-temp-limpar':
         // POST {base,centro,pedido}: remove os envios do pedido da fila
         // (botao Concluir da inclusao do AR — a fila e temporaria).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2242,7 +2462,7 @@ switch ($rota) {
             $centro = trim((string) ($_POST['centro'] ?? ''));
             $pedido = (int) ($_POST['pedido'] ?? 0);
             if ($base === '' || $centro === '' || $pedido <= 0) {
-                throw new InvalidArgumentException('Dados incompletos.');
+                throw new InvalidArgumentException('[AR-109] Dados incompletos.');
             }
             echo json_encode(['ok' => true,
                 'removidos' => af_limpar($base, $centro, $pedido)],
@@ -2256,14 +2476,14 @@ switch ($rota) {
 
     case 'ar-temp-excluir':
         // POST {id}: remove um registro da fila (+ dados importados).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
         try {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             if ($id <= 0) {
-                throw new InvalidArgumentException('Registro inválido.');
+                throw new InvalidArgumentException('[AR-208] Registro inválido.');
             }
             echo json_encode(['ok' => true,
                 'removidos' => af_excluir($id)],
@@ -2276,12 +2496,26 @@ switch ($rota) {
         exit;
 
     case 'ar-temp-pdf':
-        // Devolve o PDF das fotos da NF (abre no navegador).
-        exigir_login();
+        // Devolve o PDF das fotos da NF (abre no navegador). Se ainda
+        // estiver o pacote ZIP das fotos (importacao nao rodou), monta
+        // o PDF agora; se nao der, oferece o ZIP para download.
+        exigir_login_json();
         rar_beta_gate();
-        $pdf = af_pdf((int) ($_GET['id'] ?? 0));
+        $id = (int) ($_GET['id'] ?? 0);
+        $pdf = af_pdf($id);
+        if ($pdf !== null && str_starts_with($pdf, 'PK')) {
+            try { af_processar($id); } catch (Throwable) {}
+            $pdf = af_pdf($id);
+        }
         if ($pdf === null) {
             http_response_code(404);
+            exit;
+        }
+        if (str_starts_with($pdf, 'PK')) {
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="nf.zip"');
+            header('Cache-Control: no-store');
+            echo $pdf;
             exit;
         }
         header('Content-Type: application/pdf');
@@ -2293,7 +2527,7 @@ switch ($rota) {
     case 'ar-temp-xml':
         // POST do XML importado manualmente depois do Carregar (guarda na
         // fila p/ consulta posterior e extrai a chave).
-        exigir_login();
+        exigir_login_json();
         rar_beta_gate();
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
@@ -2301,7 +2535,7 @@ switch ($rota) {
             $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
             $xml = (string) file_get_contents('php://input');
             if ($id <= 0 || $xml === '') {
-                throw new InvalidArgumentException('Dados incompletos.');
+                throw new InvalidArgumentException('[AR-110] Dados incompletos.');
             }
             echo json_encode(['ok' => true,
                 'chave' => af_xml_atualizar($id, $xml)],
@@ -2798,20 +3032,65 @@ switch ($rota) {
     /* ---- Telas "Em Desenvolvimento" (beta: ver auth.php exigir_beta) ---- */
 
     case 'dev-insumos':
-        exigir_beta();
+        // rota antiga (grupo Em Desenvolvimento) -> tela promovida
+        redirecionar('insumos' . ($_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : ''));
+
+    case 'insumos':
+        // Ficha de cadastro do insumo (replica da tela legada, somente
+        // leitura). A lupa do Cod.Insumo abre a Consulta de Insumos
+        // (rota consulta-insumos, SELECT de traces/Consulta_Insumo.trc).
+        exigir_login();
         $base = dev_base();
-        $f = dev_insumos_filtros();
         $insumo = (int) ($_GET['insumo'] ?? 0);
-        $detalhe = $insumo > 0 ? dev_insumo_detalhe($base, $insumo) : null;
-        render('dev_insumos', [
-            'titulo' => 'Consulta de Insumos - Tela em desenvolvimento',
-            'active' => 'dev-insumos', 'base' => $base, 'f' => $f,
-            'unidades' => dev_insumos_unidades($base),
-            'linhas' => $detalhe ? [] : dev_insumos_listar($base, $f),
-            'detalhe' => $detalhe,
-            'subs' => $detalhe ? dev_insumo_subs($base, $insumo) : [],
+        $ficha = $insumo > 0 ? ins_ficha(banco_da_base($base), $insumo) : null;
+        render('insumos', [
+            'titulo' => 'Insumos',
+            'active' => 'insumos', 'base' => $base,
+            'insumo' => $insumo, 'ficha' => $ficha,
+            'naoAchou' => $insumo > 0 && !$ficha,
         ]);
         break;
+
+    case 'ins-imagem':
+        // Serve anexo digitalizado do insumo (DocDig_Numero do cadastro).
+        exigir_login();
+        try {
+            $base = in_array($_GET['base'] ?? '', ['CONV', 'MGA'], true)
+                ? $_GET['base'] : 'CONV';
+            $docdig = (int) ($_GET['docdig'] ?? 0);
+            $item = (int) ($_GET['item'] ?? 1);
+            if ($docdig <= 0 || $item <= 0) {
+                throw new InvalidArgumentException('[INS-401] Parâmetros inválidos.');
+            }
+            $st = conexao(banco_da_base($base))->prepare(
+                'SELECT DocDigItem_Imagem, RTRIM(DocDigItem_Descricao) ds
+                 FROM Documentos_Digitalizados_Item
+                 WHERE DocDig_Numero = ? AND DocDigItem_Numero = ?');
+            $st->execute([$docdig, $item]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row || $row['DocDigItem_Imagem'] === null) {
+                throw new RuntimeException('[INS-404] Anexo não encontrado.');
+            }
+            $bin = $row['DocDigItem_Imagem'];
+            $mime = 'application/pdf';
+            if (substr_compare($bin, 'PK', 0, 2) === 0) {
+                $mime = 'application/zip';
+            } elseif (substr_compare($bin, "\xFF\xD8", 0, 2) === 0) {
+                $mime = 'image/jpeg';
+            } elseif (substr_compare($bin, "\x89PNG", 0, 4) === 0) {
+                $mime = 'image/png';
+            }
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: inline; filename="'
+                . ($row['ds'] !== '' ? preg_replace('/[^\w.-]+/', '-', $row['ds']) : 'anexo')
+                . '.' . ($mime === 'application/pdf' ? 'pdf' : 'bin') . '"');
+            echo $bin;
+        } catch (Throwable $t) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $t->getMessage();
+        }
+        exit;
 
     case 'dev-plano':
         exigir_beta();
@@ -2842,7 +3121,11 @@ switch ($rota) {
         break;
 
     case 'dev-avaliacao':
-        exigir_beta();
+        // rota antiga (grupo Em Desenvolvimento) -> tela promovida
+        redirecionar('avaliacao-fornecedores' . ($_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : ''));
+
+    case 'avaliacao-fornecedores':
+        exigir_login();
         $base = dev_base();
         $f = dev_aval_filtros();
         $docs = $pendentes = $ranking = [];
@@ -2858,8 +3141,8 @@ switch ($rota) {
             $ranking = dev_aval_ranking($base, $f);
         }
         render('dev_avaliacao', [
-            'titulo' => 'Avaliação de Fornecedores - Tela em desenvolvimento',
-            'active' => 'dev-avaliacao', 'base' => $base, 'f' => $f,
+            'titulo' => 'Avaliação de Fornecedores',
+            'active' => 'avaliacao-fornecedores', 'base' => $base, 'f' => $f,
             'docs' => $docs, 'pendentes' => $pendentes, 'ranking' => $ranking,
         ]);
         break;
@@ -2955,13 +3238,18 @@ switch ($rota) {
 
     case 'dev-kanban':
         exigir_login();
+        $lst = devk_listar();
         render('dev_kanban', [
-            'titulo' => 'Desenvolvimento — Kanban',
+            'titulo' => 'Desenvolvimento — Gestor de Tarefas',
             'active' => 'dev-kanban',
             'dadosJs' => [
-                'colunas' => DEVK_COLUNAS,
-                'tipos'   => DEVK_TIPOS,
-                'cards'   => devk_listar(),
+                'colunas'    => DEVK_COLUNAS,
+                'descricoes' => DEVK_DESCRICOES,
+                'tipos'      => DEVK_TIPOS,
+                'prioridades' => DEVK_PRIORIDADES,
+                'podeEditar' => usuario_pode('dev-kanban', 'alterar'),
+                'cards'      => $lst['cols'],
+                'arquivados' => $lst['arq'],
                 'urls'    => [
                     'get'      => url('dev-card-get'),
                     'criar'    => url('dev-card-criar'),
@@ -2971,7 +3259,11 @@ switch ($rota) {
                     'anexo'    => url('dev-anexo'),
                     'anexoAdd' => url('dev-anexo-add'),
                     'anexoDel' => url('dev-anexo-del'),
-                    'evento'   => url('dev-evento-add'),
+                    'evento'    => url('dev-evento-add'),
+                    'tarefaAdd'    => url('dev-tarefa-add'),
+                    'tarefaToggle' => url('dev-tarefa-toggle'),
+                    'tarefaDel'    => url('dev-tarefa-del'),
+                    'arquivar'     => url('dev-card-arquivar'),
                 ],
             ],
         ]);
@@ -2986,7 +3278,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-criar':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             $id = devk_criar($_POST);
@@ -2997,7 +3289,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-salvar':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_atualizar((int) ($_POST['id'] ?? 0), $_POST);
@@ -3008,7 +3300,7 @@ switch ($rota) {
         exit;
 
     case 'dev-card-mover':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_mover((int) ($_POST['id'] ?? 0), (string) ($_POST['coluna'] ?? ''));
@@ -3019,21 +3311,21 @@ switch ($rota) {
         exit;
 
     case 'dev-card-ordenar':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_ordenar((array) ($_POST['ids'] ?? []));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-card-excluir':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_excluir((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-anexo-add':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         $ok = false;
         $id = (int) ($_POST['id'] ?? 0);
@@ -3062,18 +3354,66 @@ switch ($rota) {
         exit;
 
     case 'dev-anexo-del':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         devk_anexo_del((int) ($_POST['id'] ?? 0));
         echo json_encode(['ok' => true]);
         exit;
 
     case 'dev-evento-add':
-        exigir_login();
+        exigir_tela('dev-kanban', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_evento_add((int) ($_POST['id'] ?? 0),
                 (string) ($_POST['texto'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-tarefa-add':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_add((int) ($_POST['id'] ?? 0),
+                (string) ($_POST['texto'] ?? ''));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-tarefa-toggle':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_toggle((int) ($_POST['id'] ?? 0),
+                (int) ($_POST['tarefa'] ?? 0));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-tarefa-del':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_tarefa_del((int) ($_POST['id'] ?? 0),
+                (int) ($_POST['tarefa'] ?? 0));
+            echo json_encode(['ok' => true]);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+        exit;
+
+    case 'dev-card-arquivar':
+        exigir_tela('dev-kanban', 'alterar');
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            devk_arquivar((int) ($_POST['id'] ?? 0),
+                ($_POST['arq'] ?? '1') === '1');
             echo json_encode(['ok' => true]);
         } catch (Throwable $e) {
             echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
@@ -3092,7 +3432,7 @@ switch ($rota) {
         break;
 
     case 'dev-semana-nota':
-        exigir_login();
+        exigir_tela('dev-evolucao', 'alterar');
         header('Content-Type: application/json; charset=UTF-8');
         try {
             devk_semana_salvar((string) ($_POST['segunda'] ?? ''),
@@ -3133,6 +3473,23 @@ switch ($rota) {
         exigir_login();
         render('menu', ['titulo' => 'Menu Principal', 'active' => 'menu',
             'pendentes' => is_admin() ? pendentes_count() : 0]);
+        break;
+
+    case 'minha-senha':
+        // Usuario troca a propria senha (menu do usuario no topo)
+        exigir_login();
+        if ($metodo === 'POST') {
+            definir_aviso(!csrf_valido()
+                ? ['tipo' => 'erro', 'html' => 'Sessao expirada. Tente novamente.']
+                : trocar_propria_senha(
+                    (string) ($_SESSION['usuario'] ?? ''),
+                    (string) ($_POST['senha_atual'] ?? ''),
+                    (string) ($_POST['senha_nova'] ?? ''),
+                    (string) ($_POST['senha_confirma'] ?? '')));
+            redirecionar('minha-senha');
+        }
+        render('minha_senha', ['titulo' => 'Alterar senha', 'active' => '',
+            'aviso' => consumir_aviso()]);
         break;
 
     default:

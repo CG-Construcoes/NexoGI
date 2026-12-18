@@ -137,7 +137,7 @@ function exigir_tela(string $slug, string $acao = 'consultar'): void
 }
 
 /** Usuarios com acesso ao grupo "Em Desenvolvimento" (menu vermelho). */
-const BETA_EMAILS = ['misrain@cgconstrucoes.com'];
+const BETA_EMAILS = ['misrain@cgconstrucoes.com', 'rodrigo@cgconstrucoes.com'];
 
 function usuario_beta(): bool
 {

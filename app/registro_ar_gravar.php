@@ -24,6 +24,11 @@ declare(strict_types=1);
 /** spGeraSequencia: incrementa Sequenciais e devolve o novo numero. */
 function rarg_seq(PDO $pdo, string $tabela): int
 {
+    if (rarg_proc_ok($pdo, 'spGeraSequencia')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequencia "
+            . $pdo->quote($tabela) . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT Seq_Numero FROM Sequenciais WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ?");
     $q->execute([$tabela]);
@@ -41,6 +46,12 @@ function rarg_seq(PDO $pdo, string $tabela): int
 /** spGeraSequenciaRange: contador por range (ex.: AR por centro). */
 function rarg_seq_range(PDO $pdo, string $tabela, string $range): int
 {
+    if (rarg_proc_ok($pdo, 'spGeraSequenciaRange')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequenciaRange "
+            . $pdo->quote($tabela) . ", " . $pdo->quote($range)
+            . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT Seq_Numero FROM SequenciaisRange WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ? AND RTRIM(Seq_Range) = ?");
     $q->execute([$tabela, $range]);
@@ -61,9 +72,17 @@ function rarg_seq_range(PDO $pdo, string $tabela, string $range): int
  *  (SequenciaisRangeLiberados), senao o range normal. */
 function rarg_seq_range_ex(PDO $pdo, string $tabela, string $range): int
 {
+    // real: numero liberado so volta a valer se > 1 (1 nunca reutiliza)
+    if (rarg_proc_ok($pdo, 'spGeraSequenciaRangeEx')) {
+        $r = $pdo->query("DECLARE @n INT; EXEC dbo.spGeraSequenciaRangeEx "
+            . $pdo->quote($tabela) . ", " . $pdo->quote($range)
+            . ", @n OUTPUT; SELECT @n");
+        return (int) $r->fetchColumn();
+    }
     $q = $pdo->prepare("SELECT TOP 1 Seq_Numero FROM SequenciaisRangeLiberados
         WITH (UPDLOCK, HOLDLOCK)
         WHERE RTRIM(Seq_NomeTabela) = ? AND RTRIM(Seq_Range) = ?
+          AND Seq_Numero > 1
         ORDER BY Seq_Numero");
     $q->execute([$tabela, $range]);
     $n = $q->fetchColumn();
@@ -76,13 +95,52 @@ function rarg_seq_range_ex(PDO $pdo, string $tabela, string $range): int
     return rarg_seq_range($pdo, $tabela, $range);
 }
 
-/** INSERT generico a partir de mapa coluna=>valor. */
+/** Procs liberadas do ERP so podem rodar pelo nosso sistema e SOMENTE
+ *  nestas bases (regra do usuario, 2026-12-09): gestao + treinos.
+ *  Em qualquer outra base (producao ou futura) recusamos a proc real. */
+const RARG_BASES_PROCS = ['CGGestao', 'dbTREINO_CV', 'dbTREINO_MGA'];
+
+/** A base conectada tem GRANT EXECUTE na proc E e uma base liberada?
+ *  (cache por conexao). Sem isso cai no port PHP equivalente. */
+function rarg_proc_ok(PDO $pdo, string $proc): bool
+{
+    static $ok = [];
+    $k = spl_object_id($pdo) . '|' . $proc;
+    if (!array_key_exists($k, $ok)) {
+        $ok[$k] = in_array($pdo->query('SELECT DB_NAME()')->fetchColumn(),
+                RARG_BASES_PROCS, true)
+            && (int) $pdo->query(
+                "SELECT HAS_PERMS_BY_NAME('dbo.$proc','OBJECT','EXECUTE')")
+                ->fetchColumn() === 1;
+    }
+    return $ok[$k];
+}
+
+/** INSERT generico a partir de mapa coluna=>valor. Em erro de
+ *  truncamento, re-lanca identificando a(s) coluna(s) excedida(s). */
 function rarg_insert(PDO $pdo, string $tabela, array $map): void
 {
     $cols = implode(',', array_keys($map));
     $ph = implode(',', array_fill(0, count($map), '?'));
-    $pdo->prepare("INSERT INTO {$tabela} ({$cols}) VALUES ({$ph})")
-        ->execute(array_values($map));
+    try {
+        $pdo->prepare("INSERT INTO {$tabela} ({$cols}) VALUES ({$ph})")
+            ->execute(array_values($map));
+    } catch (Throwable $t) {
+        if (!str_contains($t->getMessage(), 'truncated')) { throw $t; }
+        $lim = $pdo->query("SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH
+            FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '"
+            . addslashes($tabela) . "'")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $est = [];
+        foreach ($map as $c => $v) {
+            $m = (int) ($lim[$c] ?? -1);
+            if ($m > 0 && is_string($v) && strlen($v) > $m) {
+                $est[] = "$c (" . strlen($v) . " > $m)";
+            }
+        }
+        throw new RuntimeException("[AR-505] $tabela: " . ($est
+            ? 'campo(s) excedido(s): ' . implode(', ', $est)
+            : 'dado excedeu o tamanho de coluna'), 0, $t);
+    }
 }
 
 /** Ultima classificacao usada para o insumo (fallback do assunto). */
@@ -127,6 +185,10 @@ function rarg_credor_iss(PDO $pdo, ?string $munCod): string
 /** Port de spGeraNaturezaDocumentodeEntrada. */
 function rarg_natureza(PDO $pdo, int $ent, string $extra = ''): void
 {
+    if ($extra === '' && rarg_proc_ok($pdo, 'spGeraNaturezaDocumentodeEntrada')) {
+        $pdo->exec("EXEC dbo.spGeraNaturezaDocumentodeEntrada $ent");
+        return;
+    }
     $pdo->prepare("UPDATE Documento_de_Entrada SET Ent_Natureza =
         RTRIM(?) + RTRIM(EntDocTipo_Cod) + ' ' + RTRIM(Ent_DocNumero)
         + ' ' + RTRIM(Ent_DocSerie) + ' (' + RTRIM(Cre_Cod) + ')'
@@ -137,6 +199,24 @@ function rarg_natureza(PDO $pdo, int $ent, string $extra = ''): void
  *  dos itens do documento para os titulos (rateado pelo valor). */
 function rarg_cla_titulos(PDO $pdo, int $ent): void
 {
+    // regeracao: limpa a classificacao anterior (idem. quando a 'E' da
+    // baixa de previsao roda no doc da previsao ja classificado)
+    $pdo->prepare("DELETE c FROM Titulos_a_Pagar_Classificacao c
+        JOIN Titulos_a_Pagar t ON t.TitaPag_Numero = c.TitaPag_Numero
+        WHERE t.Ent_Numero = ?")->execute([$ent]);
+    $pdo->prepare("DELETE c FROM Titulos_a_Pagar_Cla_FatDir c
+        JOIN Titulos_a_Pagar t ON t.TitaPag_Numero = c.TitaPag_Numero
+        WHERE t.Ent_Numero = ?")->execute([$ent]);
+    $pdo->prepare("DELETE FROM Documento_de_Entrada_Item_Cla_FatDir
+        WHERE Ent_Numero = ?")->execute([$ent]);
+    if (rarg_proc_ok($pdo, 'spGeraClaTitulos_a_Pagar')
+            && rarg_proc_ok($pdo, 'spGeraDocumento_de_Entrada_Item_Cla_FatDir')
+            && rarg_proc_ok($pdo, 'spGeraTitulos_a_Pagar_Cla_FatDir')) {
+        $pdo->exec("EXEC dbo.spGeraClaTitulos_a_Pagar $ent, NULL");
+        $pdo->exec("EXEC dbo.spGeraTitulos_a_Pagar_Cla_FatDir $ent");
+        $pdo->exec("EXEC dbo.spGeraDocumento_de_Entrada_Item_Cla_FatDir $ent");
+        return;
+    }
     $pdo->prepare("INSERT INTO Titulos_a_Pagar_Classificacao
         (TitaPag_Numero, Assunto_Origem, Assunto_Cod, GO_Cod, SubGO_Cod,
          TitaPagCla_Valor, Empresa_Cod, Filial_Cod, Centro_Cod, TitaPagCla_DC)
@@ -283,7 +363,7 @@ function rarg_doc_map(array $c): array
         'Ent_ValorAcrescimos' => 0, 'Ent_ValorRetencao' => $c['retencao'] ?? 0,
         'Ent_ValorDescontos' => $c['descontos'] ?? 0,
         'Empresa_Cod' => $c['emp'], 'Ent_TipoTransporte' => 'N',
-        'Ent_Numero_ConhecimentoFrete' => null,
+        'Ent_Numero_ConhecimentoFrete' => -1,
         'Filial_Cod' => $c['fil'], 'Centro_Cod' => $c['cen'],
         'Ent_Numero_CTR' => null, 'Ent_ValorLetraPatrimonial' => 0,
         'Ent_ISS_Recolhimento' => ($c['iss_valor'] ?? 0) > 0 ? 'R' : 'A',
@@ -341,7 +421,7 @@ function rarg_doc_map(array $c): array
         // chave so em NF-e (trace: NFS-e deixa Sped_CHV_NFE NULL);
         // CHV_NFE_CV = ultimos 10 digitos da chave
         'Sped_CHV_NFE' => $c['tipo'] === 'NF-e' ? ($c['chave'] ?? null) : null,
-        'Ent_XML' => null,
+        'Ent_XML' => $c['xml'] ?? null,
         'CHV_NFE_CV' => $c['tipo'] === 'NF-e' && $c['chave']
             ? substr($c['chave'], -10) : '',
         'Sefaz_CNPJ' => null, 'EntAval_Versao' => '',
@@ -355,7 +435,8 @@ function rarg_doc_map(array $c): array
         'Imp_Xml_Itens_Automatica' => null, 'Ent_RendimentoPF' => null,
         'Ent_DeducaoIRRF' => 0, 'DCTF_Tributo' => null,
         'DCTF_Codigo_de_Receita' => null, 'Ent_ValorRetAntMes' => 0,
-        'importacao_xml' => null, 'imp_xml_sem_certificado' => null,
+        'importacao_xml' => ($c['xml'] ?? null) !== null ? 1 : 0,
+        'imp_xml_sem_certificado' => ($c['xml_fonte'] ?? '') === 'meudanfe' ? 1 : 0,
         'UFPrestacao' => $c['uf_prest'] ?? null,
         'MunicipioPrestacao' => $c['mun_prest'] ?? null,
         'CodigoLocalPrestacao' => $c['cod_local_prest'] ?? null,
@@ -496,6 +577,120 @@ function rarg_titulo_map(array $p, array $c): array
  *  (S=servico/NFS-e, M=material/NF-e). O item de grupo (tiporecord='G')
  *  leva o texto de obs (' OBSERVAÇÃO' no trace) e pontuacao NULL;
  *  cada criterio recebe nota 10 (default = todos marcados). */
+/** Port de spProcBaixaPrevisaoPedido: baixa da previsao do pedido.
+ *  A previsao do pedido (Previsao_de_Pedidos -> Ent_Numero_PREV) gera
+ *  titulos "a vista" que a NF real vai quitando: para cada item, o
+ *  total (comIPI+Rp) consome os titulos abertos da previsao por ordem
+ *  de vencimento ('L' = liquidado, desconto parcial = valor restante).
+ *  'E' desfaz a baixa do item (exclusao/re-processamento); 'I' aplica.
+ *  Pedidos sem previsao: cursor vazio -> no-op, como no ERP. */
+function rarg_baixa_previsao(PDO $pdo, int $ped, string $op,
+        int $ent, int $item): void
+{
+    if (rarg_proc_ok($pdo, 'spProcBaixaPrevisaoPedido')) {
+        $pdo->exec("EXEC dbo.spProcBaixaPrevisaoPedido $ped,'$op',$ent,$item");
+        return;
+    }
+    $qPrev = $pdo->prepare('SELECT Ent_Numero_PREV FROM Previsao_de_Pedidos
+        WHERE Pedido_Numero = ?');
+    $qPrev->execute([$ped]);
+    $entPrev = $qPrev->fetchColumn();
+
+    if ($op === 'E') {
+        $pdo->prepare('UPDATE Previsao_de_Pedidos
+            SET PrevPed_NumerodeBaixas = PrevPed_NumerodeBaixas - 1
+            WHERE Pedido_Numero = ?')->execute([$ped]);
+        $bx = $pdo->prepare('SELECT TitaPag_Numero_PREV, TitaPag_Descontos
+            FROM PREVISAO_DE_PEDIDOS_BAIXAS
+            WHERE ENT_NUMERO = ? AND ENTITEM_NUMERO = ?
+              AND PEDIDO_NUMERO = ? AND Ent_Numero_Prev = ?');
+        $bx->execute([$ent, $item, $ped, $entPrev]);
+        $uDesc = $pdo->prepare('UPDATE TITULOS_A_PAGAR
+            SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS - ISNULL(?, 0)
+            WHERE TITAPAG_NUMERO = ?');
+        $uSit = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+            SET TITAPAG_situacao = CASE
+                WHEN titapag_valor - TITAPAG_DESCONTOS <= 0 THEN 'L'
+                ELSE 'A' END
+            WHERE TITAPAG_NUMERO = ?");
+        foreach ($bx->fetchAll(PDO::FETCH_ASSOC) as $b) {
+            $uDesc->execute([$b['TitaPag_Descontos'], $b['TitaPag_Numero_PREV']]);
+            $uSit->execute([$b['TitaPag_Numero_PREV']]);
+        }
+        $pdo->prepare('DELETE FROM PREVISAO_DE_PEDIDOS_BAIXAS
+            WHERE ENT_NUMERO = ? AND ENTITEM_NUMERO = ?
+              AND PEDIDO_NUMERO = ?')->execute([$ent, $item, $ped]);
+        if ($entPrev) {
+            rarg_cla_titulos($pdo, (int) $entPrev);
+            rarg_natureza($pdo, (int) $entPrev);
+        }
+        return;
+    }
+
+    // op 'I'
+    $pdo->prepare('UPDATE Previsao_de_Pedidos
+        SET PrevPed_NumerodeBaixas = PrevPed_NumerodeBaixas + 1
+        WHERE Pedido_Numero = ?')->execute([$ped]);
+
+    $qTot = $pdo->prepare('SELECT SUM(ISNULL(EntItem_TotalItemcomIPI, 0)
+            + ISNULL(EntItem_TotalItemRp, 0))
+        FROM DOCUMENTO_DE_ENTRADA_ITEM
+        WHERE Ent_Numero = ? AND EntItem_Numero = ?');
+    $qTot->execute([$ent, $item]);
+    $saldo = (float) ($qTot->fetchColumn() ?: 0);
+
+    $qZera = $pdo->prepare("SELECT 1 FROM documento_de_entrada_item
+        WHERE Pedido_Numero = ? AND EntItem_ZeraPrevisao = 'S'");
+    $qZera->execute([$ped]);
+    $modoZera = (bool) $qZera->fetchColumn();
+
+    $qTit = $pdo->prepare("SELECT TitaPag_Numero, TitaPag_Valor,
+            TitaPag_Descontos FROM TITULOS_A_PAGAR
+        WHERE ENT_NUMERO = ? AND TITAPAG_SITUACAO = 'A'
+        ORDER BY TITAPAG_DATAVENCIMENTO");
+    $qTit->execute([$entPrev]);
+    $tits = $qTit->fetchAll(PDO::FETCH_ASSOC);
+
+    $ins = $pdo->prepare('INSERT INTO PREVISAO_DE_PEDIDOS_BAIXAS
+        (Pedido_Numero, Ent_Numero_PREV, TitaPag_Numero_PREV,
+         Ent_Numero, EntItem_Numero, TitaPag_Descontos)
+        VALUES (?, ?, ?, ?, ?, ?)');
+    $liq = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_SITUACAO = 'L' WHERE TITAPAG_NUMERO = ?");
+    $desc = $pdo->prepare('UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS + ISNULL(?, 0)
+        WHERE TITAPAG_NUMERO = ?');
+    $descLiq = $pdo->prepare("UPDATE TITULOS_A_PAGAR
+        SET TITAPAG_DESCONTOS = TITAPAG_DESCONTOS + ISNULL(?, 0),
+            TitaPag_Situacao = 'L' WHERE TITAPAG_NUMERO = ?");
+
+    if ($modoZera) {
+        // item marcado p/ zerar: liquida TODOS os titulos abertos da prev
+        foreach ($tits as $t) {
+            $d = (float) $t['TitaPag_Valor'] - (float) $t['TitaPag_Descontos'];
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $d]);
+            $liq->execute([$t['TitaPag_Numero']]);
+        }
+        return;
+    }
+    foreach ($tits as $t) {
+        if ($saldo <= 0) { break; }
+        $livre = (float) $t['TitaPag_Valor'] - (float) $t['TitaPag_Descontos'];
+        if ($saldo < $livre) {
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $saldo]);
+            $desc->execute([$saldo, $t['TitaPag_Numero']]);
+            $saldo = 0;
+        } else {
+            $ins->execute([$ped, $entPrev, $t['TitaPag_Numero'],
+                           $ent, $item, $livre]);
+            $descLiq->execute([$livre, $t['TitaPag_Numero']]);
+            $saldo -= $livre;
+        }
+    }
+}
+
 function rarg_avaliacao(PDO $pdo, int $ent, string $flag = 'M',
                         string $obs = ''): void
 {
@@ -525,9 +720,23 @@ function rarg_avaliacao(PDO $pdo, int $ent, string $flag = 'M',
 function rarg_incluir(int $tempId): array
 {
     $reg = af_get($tempId);
-    if (!$reg) { return ['ok' => false, 'erro' => 'Registro da fila não encontrado.']; }
+    if (!$reg) { return ['ok' => false, 'erro' => '[AR-502] Registro da fila não encontrado.']; }
     $imp = af_imp_get($tempId);
-    if (!$imp) { return ['ok' => false, 'erro' => 'Importe o XML antes de incluir.']; }
+    if (!$imp) { return ['ok' => false, 'erro' => '[AR-503] Importe o XML antes de incluir.']; }
+
+    // recheca o fechamento no servidor (mesma regra do botao Confirmar):
+    // soma itens (prod+ipi-desc) + despesas acessorias = valor da NF, tol 0,09
+    $soma = (float) ($imp['Valor_Outras'] ?? 0);
+    foreach (($imp['itens'] ?? []) as $ii) {
+        $soma += (float) $ii['Vlr_Prod'] + (float) ($ii['Vlr_IPI'] ?? 0)
+               - (float) ($ii['Vlr_Desc'] ?? 0);
+    }
+    if (abs($soma - (float) $imp['Valor_NF']) > 0.09) {
+        return ['ok' => false, 'erro' => '[AR-504] AR não fecha: soma dos itens ('
+            . number_format($soma, 2, ',', '.')
+            . ') não confere com o Valor Doc ('
+            . number_format((float) $imp['Valor_NF'], 2, ',', '.') . ').'];
+    }
 
     $banco = rar_banco($reg['Base']);
     $pdo = conexao($banco);
@@ -539,14 +748,24 @@ function rarg_incluir(int $tempId): array
     $fil = substr($centroC, 0, 2);
     $cen = substr($centroC, 2, 4);
     if ($emp === '' || $fil === '' || $cen === '') {
-        return ['ok' => false, 'erro' => 'Centro de custo inválido: ' . $reg['Centro_Cod']];
+        return ['ok' => false, 'erro' => '[AR-506] Centro de custo inválido: ' . $reg['Centro_Cod']];
     }
     $centroCodC = $emp . $fil . $cen;
 
     // pedido (numero por centro) -> cabecalho + itens com refs internas
     $ped = pedido_detalhe($reg['Base'], (string) $reg['Pedido_CentroNumero'],
         $banco, $centroCodC);
-    if (!$ped) { return ['ok' => false, 'erro' => 'Pedido não encontrado na base ' . $banco]; }
+    if (!$ped) { return ['ok' => false, 'erro' => '[AR-507] Pedido não encontrado na base ' . $banco]; }
+    // regra da fila: pedido sem autorizacao nao gera AR — marca a
+    // observacao e registra na auditoria
+    if (empty($ped['cab']['Instrucao_Data'])) {
+        $obs = 'Pedido ainda não autorizado — a AR só pode ser '
+            . 'incluída após a autorização do pedido.';
+        execute('UPDATE msoft.AR_Temp SET PedAutObs = ?
+            WHERE AR_Temp_Id = ?', [$obs, $tempId]);
+        af_auditoria($tempId, $reg, $obs);
+        return ['ok' => false, 'erro' => '[AR-508] ' . $obs];
+    }
     $pedNum = (int) $ped['cab']['Pedido_Numero'];
 
     $q = $pdo->prepare("SELECT pi.PedItem_Item, pi.PedItem_Numero,
@@ -563,7 +782,7 @@ function rarg_incluir(int $tempId): array
         WHERE pi.Pedido_Numero = ? ORDER BY pi.PedItem_Numero");
     $q->execute([$pedNum]);
     $pedItens = $q->fetchAll(PDO::FETCH_ASSOC);
-    if (!$pedItens) { return ['ok' => false, 'erro' => 'Pedido sem itens.']; }
+    if (!$pedItens) { return ['ok' => false, 'erro' => '[AR-509] Pedido sem itens.']; }
 
     // credor do documento = credor do pedido (NF confere no import)
     $cre = trim((string) $ped['cab']['Cre_Cod']);
@@ -573,6 +792,8 @@ function rarg_incluir(int $tempId): array
     $creUf = $cr[0]['UF_Sigla'] ?? null;
 
     $usuario = (string) ($_SESSION['usuario'] ?? 'nexogi');
+    $usuarioAud = substr((string) ($_SESSION['nome'] ?? '')
+        ?: (string) strtok($usuario, '@') ?: 'nexogi', 0, 24);
     $hoje = date('Y-m-d H:i:s');
     $valor = (float) $imp['Valor_NF'];
     $docData = substr((string) $imp['Doc_Data'], 0, 10) . ' 00:00:00';
@@ -592,8 +813,10 @@ function rarg_incluir(int $tempId): array
         // Nop_Cod = codigo de natureza do Msoft (char(5)) — o NatOp do
         // XML e texto livre e nao serve; default como no trace.
         'nop' => rarg_nop_padrao($pdo, $tipo),
-        'usuario' => $usuario,
+        'usuario' => $usuarioAud,
         'chave' => trim((string) $imp['NF_Chave']) ?: null,
+        'xml' => (string) ($reg['NF_Xml'] ?? '') !== '' ? $reg['NF_Xml'] : null,
+        'xml_fonte' => $imp['XmlFonte'] ?? '',
         'emit_nome' => trim((string) $imp['Emit_Nome']),
         'cnpj_adq' => trim((string) $imp['Dest_Doc']) ?: null,
         'cre_mun' => $creMun, 'cre_uf' => $creUf,
@@ -626,7 +849,7 @@ function rarg_incluir(int $tempId): array
             'AR_CentroNumero' => $arCenNum, 'AR_Observacao' => null,
             'Ent_Tipo' => 'SM', 'AR_COM_PEDIDO' => 'S',
             'ar_concluido' => 'S', 'data_conclusao_ar' => $hoje,
-            'usuario_conclusao_ar' => $usuario, 'Obra_Numero' => $c['obra'],
+            'usuario_conclusao_ar' => $usuarioAud, 'Obra_Numero' => $c['obra'],
         ]);
         $c['ar'] = $arNum;
 
@@ -651,6 +874,7 @@ function rarg_incluir(int $tempId): array
         }
         // EntItem_Numero comeca em 2 nos dois traces (PedItem 1 -> 2)
         $entItemNum = 1;
+        $entItemNums = [];
         foreach ($pedItens as $pi) {
             $pItem = (int) $pi['PedItem_Item'];
             $nf = $impItens[$pItem] ?? null;
@@ -683,6 +907,7 @@ function rarg_incluir(int $tempId): array
                 'total_ped' => round((float) $pi['PedItem_Quantidade']
                     * (float) $pi['PedItem_PrecoInsumo'], 2),
             ];
+            $entItemNums[] = $entItemNum;
             rarg_insert($pdo, 'Documento_de_Entrada_Item', rarg_item_map($it, $c));
             rarg_insert($pdo, 'Documento_de_Entrada_Item_Apl', [
                 'Ent_Numero' => $ent, 'EntItem_Numero' => $entItemNum,
@@ -720,48 +945,78 @@ function rarg_incluir(int $tempId): array
 
         rarg_avaliacao($pdo, $ent, $tipo === 'NFS-e' ? 'S' : 'M');
         rarg_cla_titulos($pdo, $ent);
-        // baixa da previsao do pedido: no trace NFe o ERP chama
-        // spProcBaixaPrevisaoPedido Pedido_Numero,'E'|'I',Ent_Numero,
-        // EntItem_Numero (uma chamada E + uma I por item). Proc ausente
-        // na treino -- porte pendente (precisa do corpo da proc).
-        $avisos[] = 'Baixa de previsão do pedido pendente de porte (spProcBaixaPrevisaoPedido).';
+        // baixa da previsao do pedido (port de spProcBaixaPrevisaoPedido):
+        // E + I por item do doc, na ordem do trace
+        foreach ($entItemNums as $ei) {
+            rarg_baixa_previsao($pdo, $pedNum, 'E', $ent, $ei);
+            rarg_baixa_previsao($pdo, $pedNum, 'I', $ent, $ei);
+        }
+        // doc sem CTE: Ent_Numero_ConhecimentoFrete -1 -> proprio numero
+        $pdo->prepare('UPDATE DOCUMENTO_DE_ENTRADA
+            SET Ent_Numero_ConhecimentoFrete = ?
+            WHERE Ent_Numero_ConhecimentoFrete = -1 AND AR_Numero = ?
+              AND Ent_Numero_ConhecimentoFrete <> ?')
+            ->execute([$ent, $arNum, $ent]);
 
-        $pdo->commit();
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        return ['ok' => false, 'erro' => 'Falha na gravação: ' . $e->getMessage()];
-    }
-
-    // --- pos-commit: natureza, digitalizacao do PDF, auditoria ---
-    try {
+        // natureza + digitalizacao + auditoria DENTRO da transacao:
+        // qualquer falha cancela a inclusao inteira (rollback) e o
+        // registro permanece na fila — a limpeza da fila so ocorre com
+        // o processo 100% concluido (regra 2026-12-11).
         rarg_natureza($pdo, $ent);
+        // garante PDF real: se a chave veio do app, af_processar nunca
+        // rodou e NF_Pdf ainda e o ZIP das fotos — converte agora.
+        if (af_pdf($tempId) !== null) { af_processar($tempId); }
         $pdf = af_pdf($tempId);
         if ($pdf !== null && $pdf !== '') {
+            // hex literal embutido: pdo_odbc amarraria '0x..' como
+            // nvarchar e nvarchar->image e conversao proibida.
             $docDig = rarg_seq($pdo, 'DOCUMENTOSDIGITALIZADOS');
             rarg_insert($pdo, 'Documentos_Digitalizados', [
                 'DocDig_Numero' => $docDig,
                 'DocDig_Entidade_Informacon' => 'DOCUMENTO DE ENTRADA',
             ]);
-            $pdo->prepare('INSERT INTO Documentos_Digitalizados_Item
+            $pdo->prepare("INSERT INTO Documentos_Digitalizados_Item
                 (DocDig_Numero, DocDigItem_Numero, DocDigItem_Imagem,
                  DocDigItem_Classname, DocDigItem_Destaque,
-                 DocDigItem_Descricao, Audit_Insert_Date, Audit_Insert_UserName)
-                VALUES (?, ?, CONVERT(image, ?, 1), ?, ?, ?, ?, ?)')
-                ->execute([$docDig, 1, '0x' . bin2hex($pdf), 'PDF', 'S',
-                    "{$tipo} {$c['docnum']}", $hoje, $usuario]);
+                 DocDigItem_Descricao, DocDigItem_Imagem_Nome,
+                 DocDigItem_Imagem_Tamanho,
+                 Audit_Insert_Date, Audit_Insert_UserName)
+                VALUES (?, ?, 0x" . bin2hex($pdf)
+                . ", ?, ?, ?, ?, ?, ?, ?)")
+                ->execute([$docDig, 1, 'PDF', 'S',
+                    "{$tipo} {$c['docnum']}", "nf-{$c['docnum']}.pdf",
+                    strlen($pdf), $hoje, $usuarioAud]);
+            $bol = (string) ($reg['NF_Bol'] ?? '');
+            if ($bol !== '') {
+                $pdo->prepare("INSERT INTO Documentos_Digitalizados_Item
+                    (DocDig_Numero, DocDigItem_Numero, DocDigItem_Imagem,
+                     DocDigItem_Classname, DocDigItem_Destaque,
+                     DocDigItem_Descricao, DocDigItem_Imagem_Nome,
+                     DocDigItem_Imagem_Tamanho,
+                     Audit_Insert_Date, Audit_Insert_UserName)
+                    VALUES (?, ?, 0x" . bin2hex($bol)
+                    . ", ?, ?, ?, ?, ?, ?, ?)")
+                    ->execute([$docDig, 2, 'PDF', 'S',
+                        "BOLETO {$c['docnum']}", "boleto-{$c['docnum']}.pdf",
+                        strlen($bol), $hoje, $usuarioAud]);
+            }
             $pdo->prepare('UPDATE Documento_de_Entrada SET DocDig_Numero = ?
                 WHERE Ent_Numero = ?')->execute([$docDig, $ent]);
         }
         rarg_insert($pdo, 'Auditoria_LogEventos', [
-            'AuditObj_ID' => 'DOCUMENTO_DE_ENTRADA',
-            'AuditLog_Operacao' => 'INCLUSAO',
+            'AuditObj_ID' => 61,
+            'AuditLog_Operacao' => 3,
+            'UserName' => $usuarioAud,
             'AuditLog_Descricao' => "AR {$arNum} / Doc {$ent} incluído via NexoGI (AR_Temp {$tempId}) por {$usuario}",
         ]);
+
+        $pdo->commit();
     } catch (Throwable $e) {
-        $avisos[] = 'Gravado, mas etapa pós-commit falhou: ' . $e->getMessage();
+        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        return ['ok' => false, 'erro' => '[AR-510] Falha na gravação: ' . $e->getMessage()];
     }
 
-    // tira o registro da fila (AR incluido de verdade)
+    // 100% gravado — so agora o registro sai da fila
     af_excluir($tempId);
 
     return ['ok' => true, 'ar' => $arNum, 'ar_cen' => $arCenNum,

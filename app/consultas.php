@@ -261,3 +261,236 @@ function mu_opcoes(string $db): array
         FROM dbo.Municipios
         ORDER BY Municipio_Nome', [], $db);
 }
+
+/**
+ * Consulta padrao de Insumos — replica o SELECT do legado
+ * (traces/Consulta_Insumo.trc). Padroes do ERP:
+ * - especificacao por PREFIXO (LIKE 'x%') no insumo OU no sub-insumo;
+ * - exclui classe '00' e itens obsoletos (inativos='sim' reabre);
+ * - codigo aceita '008994', '8994' ou '008994.000' (insumo.sub).
+ * $f: espec, codigo, inativos. Limite TOP 500, ordem alfabetica.
+ */
+/**
+ * Combos da Consulta de Insumos (classes, grupos, caracterizacoes,
+ * origens, grupos de origem, unidades).
+ */
+function ins_opcoes(string $db): array
+{
+    return [
+        'classes' => query('SELECT RTRIM(ClaIns_Cod) cod,
+                RTRIM(CONVERT(varchar(80), ClaIns_Titulo)) nome
+                FROM dbo.Classe_de_Insumos ORDER BY ClaIns_Titulo', [], $db),
+        'grupos' => query('SELECT RTRIM(ClaIns_Cod) cla, RTRIM(GruIns_Cod) cod,
+                RTRIM(CONVERT(varchar(80), GruIns_Titulo)) nome
+                FROM dbo.Grupo_de_Insumos ORDER BY GruIns_Titulo', [], $db),
+        'caracts' => query('SELECT RTRIM(ClaIns_Cod) cla, RTRIM(GruIns_Cod) gru,
+                RTRIM(CarIns_Cod) cod,
+                RTRIM(CONVERT(varchar(80), CarIns_Titulo)) nome
+                FROM dbo.Caracterizacao_de_Insumos ORDER BY CarIns_Titulo', [], $db),
+        'origens' => query('SELECT CompOrig_Cod cod,
+                RTRIM(CONVERT(varchar(80), CompOrig_Titulo)) nome
+                FROM dbo.Composicao_Origem ORDER BY CompOrig_Titulo', [], $db),
+        'gruorigens' => query('SELECT CompOrig_Cod co, RTRIM(CompOrigGru_Cod) cod,
+                RTRIM(CONVERT(varchar(80), CompOrigGru_Titulo)) nome
+                FROM dbo.Composicao_Origem_Grupo ORDER BY CompOrigGru_Titulo', [], $db),
+        'unidades' => query('SELECT RTRIM(Unid_Cod) cod,
+                RTRIM(CONVERT(varchar(80), Unid_Titulo)) nome
+                FROM dbo.Unidade ORDER BY Unid_Cod', [], $db),
+    ];
+}
+
+/**
+ * Consulta padrao de Insumos — replica o SELECT do legado
+ * (traces/Consulta_Insumo.trc). Padroes do ERP:
+ * - especificacao por PREFIXO (LIKE 'x%') no insumo OU no sub-insumo;
+ * - exclui classe '00' e itens obsoletos (obs='A' apenas, 'E' exceto=padrao);
+ * - codigo aceita '008994', '8994' ou '008994.000' (insumo.sub);
+ * - sub=1 inclui linhas de sub-insumos (coluna Sb);
+ * - utilizacao: ucomp/ucompj/udoc/usol checkboxes OR; unus=nao usado.
+ * $f: espec, codigo, inativos, sub, classe, grupo, caract, unid, ncm,
+ *     pis, obs, mig, ess, pat, exe, lic, ucomp, ucompj, udoc, usol, unus,
+ *     di, df, origem, gruorigem, ref.
+ * Limite TOP 500, ordem alfabetica da especificacao.
+ */
+function ins_buscar(string $db, array $f): array
+{
+    $w = ["(Ins.ClaIns_Cod <> '00' OR Ins.ClaIns_Cod IS NULL)"];
+    $p = [];
+    // obsoleto: 'A' apenas; 'E' exceto; inativos='sim' inclui todos (legado)
+    if (($f['obs'] ?? '') === 'A') {
+        $w[] = "RTRIM(ISNULL(Ins.INSUMO_ITEMOBSOLETO, 'N')) = 'S'";
+    } elseif (($f['obs'] ?? '') === 'E' || ($f['inativos'] ?? '') !== 'sim') {
+        $w[] = "(Ins.INSUMO_ITEMOBSOLETO <> 'S' OR Ins.INSUMO_ITEMOBSOLETO IS NULL)";
+    }
+    foreach (['ess' => 'Ins.Insumo_Essenciais',
+              'pat' => 'Ins.Insumo_GeraPatrimonio'] as $k => $col) {
+        $v = $f[$k] ?? '';
+        if ($v === 'A') { $w[] = "RTRIM(ISNULL($col, 'N')) = 'S'"; }
+        elseif ($v === 'E') { $w[] = "RTRIM(ISNULL($col, 'N')) <> 'S'"; }
+    }
+    if (($f['mig'] ?? '') === 'A') { $w[] = 'Ins.INSUMO_COD_ANTIGO IS NOT NULL'; }
+    elseif (($f['mig'] ?? '') === 'E') { $w[] = 'Ins.INSUMO_COD_ANTIGO IS NULL'; }
+    if (($f['exe'] ?? '') === 'S') { $w[] = "RTRIM(ISNULL(Ins.Insumo_Executivo,'N')) = 'S'"; }
+    if (($f['lic'] ?? '') === 'S') { $w[] = "RTRIM(ISNULL(Ins.Insumo_Licitatorio,'N')) = 'S'"; }
+    if (($f['pis'] ?? '') !== '') {
+        $w[] = "RTRIM(ISNULL(Ins.CRED_PIS_COFINS,'N')) = ?";
+        $p[] = $f['pis'];
+    }
+    if (($f['espec'] ?? '') !== '') {
+        $w[] = "(Ins.Insumo_Especificacao LIKE ? OR EXISTS (
+            SELECT 1 FROM dbo.InsumoSub s WHERE s.Insumo_Cod = Ins.Insumo_Cod
+              AND s.SubInsumo_Especificacao LIKE ?))";
+        $p[] = $f['espec'] . '%';
+        $p[] = $f['espec'] . '%';
+    }
+    if (($f['codigo'] ?? '') !== '') {
+        $dig = preg_replace('/\D/', '', $f['codigo']);
+        $dig = strlen($dig) > 6 ? substr($dig, 0, strlen($dig) - 3) : $dig;
+        if ($dig !== '') {
+            $w[] = 'Ins.Insumo_Cod = ?';
+            $p[] = (int) $dig;
+        }
+    }
+    foreach (['classe' => 'Ins.ClaIns_Cod', 'grupo' => 'Ins.GruIns_Cod',
+              'caract' => 'Ins.CarIns_Cod', 'unid' => 'Ins.Unid_Cod'] as $k => $col) {
+        if (($f[$k] ?? '') !== '') { $w[] = "$col = ?"; $p[] = $f[$k]; }
+    }
+    if (($f['ncm'] ?? '') !== '') {
+        $w[] = 'CONVERT(varchar(20), Ins.COD_NCM) LIKE ?';
+        $p[] = '%' . $f['ncm'] . '%';
+    }
+    if (($f['origem'] ?? '') !== '') {
+        $w[] = 'Ins.CompOrig_Cod = ?';
+        $p[] = (int) $f['origem'];
+    }
+    if (($f['gruorigem'] ?? '') !== '') {
+        $w[] = 'RTRIM(Ins.CompOrigGru_Cod) = ?';
+        $p[] = $f['gruorigem'];
+    }
+    if (($f['ref'] ?? '') !== '') {
+        $w[] = 'RTRIM(Ins.CompOrigRef_Cod) LIKE ?';
+        $p[] = $f['ref'] . '%';
+    }
+    if (($f['di'] ?? '') !== '') { $w[] = 'Ins.Audit_Insert_Date >= ?'; $p[] = $f['di'] . ' 00:00:00'; }
+    if (($f['df'] ?? '') !== '') { $w[] = 'Ins.Audit_Insert_Date <= ?'; $p[] = $f['df'] . ' 23:59:59'; }
+    $exComp  = "EXISTS (SELECT 1 FROM dbo.Composicao_Unitaria_Itens x WHERE x.ClaInsOrc_Cod <> 'C' AND x.CompItem_Cod = Ins.Insumo_Cod)";
+    $exCompP = "EXISTS (SELECT 1 FROM dbo.Composicao_Unitaria_Projeto_Itens x WHERE x.ClaInsOrc_Cod <> 'C' AND x.CompProjItem_Cod = Ins.Insumo_Cod)";
+    $exDoc   = "EXISTS (SELECT 1 FROM dbo.Documento_de_Entrada_Item x WHERE x.Insumo_Cod = Ins.Insumo_Cod)";
+    $exSol   = "EXISTS (SELECT 1 FROM dbo.Solicitacao_de_Compra_Itens x WHERE x.Insumo_Cod = Ins.Insumo_Cod)";
+    $util = [];
+    if (($f['ucomp'] ?? '') === 'S') { $util[] = $exComp; }
+    if (($f['ucompj'] ?? '') === 'S') { $util[] = $exCompP; }
+    if (($f['udoc'] ?? '') === 'S') { $util[] = $exDoc; }
+    if (($f['usol'] ?? '') === 'S') { $util[] = $exSol; }
+    if (($f['unus'] ?? '') === 'S') { $util[] = "(NOT $exComp AND NOT $exCompP AND NOT $exDoc AND NOT $exSol)"; }
+    if ($util) { $w[] = '(' . implode(' OR ', $util) . ')'; }
+    $where = 'WHERE ' . implode(' AND ', $w);
+    $selTpl = "
+        Ins.Insumo_Cod,
+        SUBSTRING(CONVERT(char(7), Ins.Insumo_Cod + 1000000), 2, 6) Insumo_CodC,
+        RTRIM(Ins.CompOrigRef_Cod) Referencia,
+        %ESPEC% Especificacao,
+        RTRIM(Ins.Unid_Cod) Unid_Cod,
+        RTRIM(CONVERT(varchar(80), CarIns.CarIns_Titulo)) Carac_Titulo,
+        RTRIM(CONVERT(varchar(80), GruIns.GruIns_Titulo)) Grupo_Titulo,
+        RTRIM(CONVERT(varchar(80), ClaIns.ClaIns_Titulo)) Classe_Titulo,
+        RTRIM(ISNULL(Ins.INSUMO_ITEMOBSOLETO, 'N')) Obsoleto,
+        RTRIM(ISNULL(Ins.CRED_PIS_COFINS, 'N')) PisCofins,
+        CASE WHEN $exComp THEN 'S' ELSE 'N' END JACOMP,
+        CASE WHEN $exCompP THEN 'S' ELSE 'N' END JACOMPPROJ,
+        CASE WHEN $exDoc THEN 'S' ELSE 'N' END JADOC,
+        CASE WHEN $exSol THEN 'S' ELSE 'N' END JASOLI,
+        RTRIM(ISNULL(Ins.Audit_UserName, '')) Alterado_Por";
+    $from = "FROM dbo.Insumo Ins
+        INNER JOIN dbo.Caracterizacao_de_Insumos CarIns
+            ON CarIns.ClaIns_Cod = Ins.ClaIns_Cod AND CarIns.GruIns_Cod = Ins.GruIns_Cod
+            AND CarIns.CarIns_Cod = Ins.CarIns_Cod
+        INNER JOIN dbo.Classe_de_Insumos ClaIns ON ClaIns.ClaIns_Cod = Ins.ClaIns_Cod
+        INNER JOIN dbo.Grupo_de_Insumos GruIns
+            ON GruIns.ClaIns_Cod = Ins.ClaIns_Cod AND GruIns.GruIns_Cod = Ins.GruIns_Cod";
+    $selIns = str_replace('%ESPEC%',
+        'RTRIM(CONVERT(varchar(120), Ins.Insumo_Especificacao))', $selTpl);
+    if (($f['sub'] ?? '') === '1' || ($f['sub'] ?? '') === 'sim') {
+        $selSub = str_replace('%ESPEC%',
+            'RTRIM(CONVERT(varchar(120), Sub.SubInsumo_Especificacao))', $selTpl);
+        $sql = "SELECT TOP 500 * FROM (
+            SELECT CAST(NULL AS int) SubInsumo_Cod, $selIns $from $where
+            UNION ALL
+            SELECT Sub.SubInsumo_Cod, $selSub $from
+            JOIN dbo.InsumoSub Sub ON Sub.Insumo_Cod = Ins.Insumo_Cod
+            $where
+        ) u ORDER BY u.Especificacao, u.Insumo_CodC, u.SubInsumo_Cod";
+        $p = array_merge($p, $p);
+    } else {
+        $sql = "SELECT TOP 500 CAST(NULL AS int) SubInsumo_Cod, $selIns $from $where
+            ORDER BY Ins.Insumo_Especificacao";
+    }
+    return query($sql, $p, $db);
+}
+
+/** Ficha do insumo (tela /insumos): cabecalho + titulos + flags de uso
+ *  + sub-insumos + anexos digitalizados. */
+function ins_ficha(string $db, int $cod): ?array
+{
+    $exComp  = "EXISTS (SELECT 1 FROM dbo.Composicao_Unitaria_Itens x WHERE x.ClaInsOrc_Cod <> 'C' AND x.CompItem_Cod = i.Insumo_Cod)";
+    $exCompP = "EXISTS (SELECT 1 FROM dbo.Composicao_Unitaria_Projeto_Itens x WHERE x.ClaInsOrc_Cod <> 'C' AND x.CompProjItem_Cod = i.Insumo_Cod)";
+    $exDoc   = "EXISTS (SELECT 1 FROM dbo.Documento_de_Entrada_Item x WHERE x.Insumo_Cod = i.Insumo_Cod)";
+    $exSol   = "EXISTS (SELECT 1 FROM dbo.Solicitacao_de_Compra_Itens x WHERE x.Insumo_Cod = i.Insumo_Cod)";
+    $r = query("SELECT i.Insumo_Cod,
+        SUBSTRING(CONVERT(char(7), i.Insumo_Cod + 1000000), 2, 6) Insumo_CodC,
+        RTRIM(CONVERT(varchar(255), i.Insumo_Especificacao)) Especificacao,
+        RTRIM(CONVERT(varchar(255), i.Insumo_EspecificacaoOrcamento)) EspecOrcamento,
+        RTRIM(i.Unid_Cod) Unid_Cod, RTRIM(u.Unid_Titulo) Unid_Titulo,
+        i.ClaIns_Cod, RTRIM(CONVERT(varchar(80), cl.ClaIns_Titulo)) Classe_Titulo,
+        i.GruIns_Cod, RTRIM(CONVERT(varchar(80), gr.GruIns_Titulo)) Grupo_Titulo,
+        i.CarIns_Cod, RTRIM(CONVERT(varchar(80), ca.CarIns_Titulo)) Caract_Titulo,
+        RTRIM(i.COD_NCM) NCM, RTRIM(i.gtin) GTIN,
+        RTRIM(CONVERT(varchar(255), i.Insumo_FormadeUso)) FormaUso,
+        RTRIM(ISNULL(i.CRED_PIS_COFINS, 'N')) PisCofins,
+        RTRIM(ISNULL(i.Insumo_Executivo, 'N')) Executivo,
+        RTRIM(ISNULL(i.Insumo_Licitatorio, 'N')) Licitatorio,
+        RTRIM(ISNULL(i.Insumo_Essenciais, 'N')) Essenciais,
+        RTRIM(ISNULL(i.Insumo_GeraPatrimonio, 'N')) GeraPatrimonio,
+        RTRIM(ISNULL(i.INSUMO_ITEMOBSOLETO, 'N')) Obsoleto,
+        i.INSUMO_COD_ANTIGO,
+        RTRIM(ISNULL(i.Insumo_Ref_Cod, '')) RefExecutivo,
+        RTRIM(ISNULL(i.Insumo_Referencia, '')) Referencia,
+        i.CompOrig_Cod, RTRIM(CONVERT(varchar(80), co.CompOrig_Titulo)) Origem_Titulo,
+        RTRIM(ISNULL(i.CompOrigGru_Cod, '')) GruOrigem_Cod,
+        RTRIM(CONVERT(varchar(80), cog.CompOrigGru_Titulo)) GruOrigem_Titulo,
+        RTRIM(ISNULL(i.CompOrigRef_Cod, '')) CodReferencia,
+        i.DocDig_Numero, i.Solicitante_Cod,
+        RTRIM(ISNULL(sol.Solicitante_Nome, '')) Solicitante_Nome,
+        RTRIM(ISNULL(i.Audit_Insert_UserName, '')) CriadoPor, i.Audit_Insert_Date,
+        RTRIM(ISNULL(i.Audit_UserName, '')) AlteradoPor, i.Audit_LastChange,
+        CASE WHEN $exComp THEN 'S' ELSE 'N' END JACOMP,
+        CASE WHEN $exCompP THEN 'S' ELSE 'N' END JACOMPPROJ,
+        CASE WHEN $exDoc THEN 'S' ELSE 'N' END JADOC,
+        CASE WHEN $exSol THEN 'S' ELSE 'N' END JASOLI
+        FROM dbo.Insumo i
+        LEFT JOIN dbo.Unidade u ON u.Unid_Cod = i.Unid_Cod
+        LEFT JOIN dbo.Classe_de_Insumos cl ON cl.ClaIns_Cod = i.ClaIns_Cod
+        LEFT JOIN dbo.Grupo_de_Insumos gr ON gr.ClaIns_Cod = i.ClaIns_Cod
+            AND gr.GruIns_Cod = i.GruIns_Cod
+        LEFT JOIN dbo.Caracterizacao_de_Insumos ca ON ca.ClaIns_Cod = i.ClaIns_Cod
+            AND ca.GruIns_Cod = i.GruIns_Cod AND ca.CarIns_Cod = i.CarIns_Cod
+        LEFT JOIN dbo.Composicao_Origem co ON co.CompOrig_Cod = i.CompOrig_Cod
+        LEFT JOIN dbo.Composicao_Origem_Grupo cog ON cog.CompOrig_Cod = i.CompOrig_Cod
+            AND cog.CompOrigGru_Cod = i.CompOrigGru_Cod
+        LEFT JOIN dbo.Solicitante sol ON sol.Solicitante_Cod = i.Solicitante_Cod
+        WHERE i.Insumo_Cod = ?", [$cod], $db);
+    if (!$r) { return null; }
+    $h = $r[0];
+    $h['subs'] = query('SELECT SubInsumo_Cod,
+        RTRIM(CONVERT(varchar(100), SubInsumo_Especificacao)) Especificacao
+        FROM dbo.InsumoSub WHERE Insumo_Cod = ? ORDER BY SubInsumo_Cod',
+        [$cod], $db);
+    $h['anexos'] = $h['DocDig_Numero']
+        ? query('SELECT DocDigItem_Numero n, RTRIM(DocDigItem_Classname) cl,
+            RTRIM(DocDigItem_Descricao) ds
+            FROM dbo.Documentos_Digitalizados_Item
+            WHERE DocDig_Numero = ? ORDER BY DocDigItem_Numero',
+            [$h['DocDig_Numero']], $db)
+        : [];
+    return $h;
+}

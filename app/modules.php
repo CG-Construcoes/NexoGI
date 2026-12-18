@@ -44,7 +44,7 @@ const MODULES = [
     ]],
     ['nome' => 'Suprimentos',   'icone' => '🚚', 'itens' => [
         ['nome' => 'Cadastros', 'itens' => [
-            ['slug' => 'insumos', 'nome' => 'Insumos', 'pronto' => false],
+            ['slug' => 'insumos', 'nome' => 'Insumos', 'pronto' => true],
             ['slug' => 'credor',  'nome' => 'Credor',  'pronto' => false],
         ]],
         ['nome' => 'Solicitacoes', 'itens' => [
@@ -63,6 +63,7 @@ const MODULES = [
             ['slug' => 'registro-ar', 'nome' => 'AR de Materiais e Serviços', 'pronto' => true],
         ]],
         ['nome' => 'Relatorios', 'itens' => [
+            ['slug' => 'avaliacao-fornecedores', 'nome' => 'Avaliação de Fornecedores', 'pronto' => true],
         ]],
     ]],
     ['nome' => 'Scanner',       'icone' => '📷', 'itens' => [
@@ -78,23 +79,21 @@ const MODULES = [
         ['slug' => 'indicadores-suprimentos',   'nome' => 'Suprimentos',   'pronto' => true],
     ]],
     ['nome' => 'Em Desenvolvimento', 'icone' => '🧪', 'beta' => true, 'itens' => [
-        ['slug' => 'dev-insumos',     'nome' => 'Consulta de Insumos',               'pronto' => true],
         ['slug' => 'dev-plano',       'nome' => 'Plano de Suprimento',               'pronto' => true],
-        ['slug' => 'dev-avaliacao',   'nome' => 'Avaliação de Fornecedores',         'pronto' => true],
         ['slug' => 'dev-comparativo', 'nome' => 'Comparativo de Preços da Coleta',   'pronto' => true],
         ['slug' => 'dev-tabelas',     'nome' => 'Tabelas Gerais',                    'pronto' => true],
         ['slug' => 'dev-precos',      'nome' => 'Histórico de Preços por Fornecedor', 'pronto' => true],
+    ]],
+    ['nome' => 'Desenvolvimento', 'icone' => '🛠️', 'itens' => [
+        ['slug' => 'dev-kanban',      'nome' => 'Gestor de Tarefas', 'pronto' => true],
+        ['slug' => 'dev-evolucao',    'nome' => 'Evolução Semanal',  'pronto' => true],
+        ['slug' => 'dev-apresentacao','nome' => 'Apresentação',      'pronto' => true],
     ]],
     ['nome' => 'Configuracoes', 'icone' => '⚙️', 'itens' => [
         ['slug' => 'usuarios', 'nome' => 'Usuarios e Acessos', 'pronto' => true],
         ['slug' => 'grupos-usuarios', 'nome' => 'Grupos de Permissao', 'pronto' => true],
         ['slug' => 'funcoes', 'nome' => 'Funções', 'pronto' => true],
         ['slug' => 'dicas', 'nome' => 'Dicas', 'pronto' => true],
-        ['nome' => 'Roadmap', 'itens' => [
-            ['slug' => 'dev-kanban',      'nome' => 'Kanban',            'pronto' => true],
-            ['slug' => 'dev-evolucao',    'nome' => 'Evolução Semanal',  'pronto' => true],
-            ['slug' => 'dev-apresentacao','nome' => 'Apresentação',      'pronto' => true],
-        ]],
     ]],
 ];
 

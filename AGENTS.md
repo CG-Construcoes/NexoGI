@@ -84,10 +84,25 @@ regras de negocio e historico). A versao Python continua funcionando e NAO deve 
 - SQL sempre com parametros (`?`); nunca concatenar entrada do usuario
 - Senhas: coluna `msoft.Usuarios.SenhaHashPHP` (`password_hash`). A coluna `SenhaHash` (scrypt) e do Python
 - Depois de mudar codigo: `bash scripts/verificar_sintaxe.sh` e rodar o backup para o Drive
+- **Codigos de erro (2026-12-18)**: toda mensagem de erro retornada ao usuario
+  (throw ou `'erro' =>`) leva prefixo unico e greppavel `[XXX-999]`, ex.:
+  `[AR-201] Registro inválido.` — o codigo viaja dentro da mensagem, entao
+  TODOS os catches/mensagens de tela/app o exibem sem alteracao. Ao criar
+  erro novo, atribuir o proximo codigo livre da faixa do modulo (ver tabela
+  em "Registro de AR — inclusao"). Prefixos: AR- = modulo Registro de AR,
+  AUT- = autenticacao/sessao, SEG- = CSRF/seguranca transversal. Faixas AR:
+  1xx validacao de entrada, 2xx fila/registro, 3xx XML/importacao,
+  4xx consulta, 5xx gravacao.
 
-## Fluxo Git (2026-10-14)
-- Repositorio local = `H:\Meu Drive\Msoft-PHP` (o git pull/commit/push roda aqui;
-  /var/www/msoft NAO e um repo — o backup ps1 espelha WSL -> Drive).
+## Fluxo Git (atualizado 2026-12-17)
+- Repositorio local = `C:\Users\Usuario\Documents\NexoGI` (o git pull/commit/push
+  roda aqui; /var/www/msoft NAO e um repo — arquivos editados sao copiados
+  para la via staging em `C:\Temp\kb`).
+- **O espelho `H:\Meu Drive\Msoft-PHP` foi APOSENTADO em 2026-12-17** — o Google
+  Drive corrompia o `.git` (desktop.ini dentro de refs/) e causava divergencias
+  de sync. Nao editar/commitar mais por la; se precisar de algo antigo, ele ainda
+  existe somente como copia de leitura.
+- `desktop.ini` esta no `.gitignore` (residuo do Drive entrava nos commits).
 - **NUNCA fazer push direto na `main`** sem pedido explicito do usuario. Commits
   vao para `Misrain/meu-ambiente` (branch de trabalho); o usuario cria branches
   e faz merge/PR manualmente pelo site do GitHub.
@@ -1041,6 +1056,18 @@ quando `$sec['id'] === 'despesas'`.
   dois itens e uma parcela, totais 928,50 (conforme prints/trace).
 - Retencoes exibidas em resumo; interfaces completas de impostos, XML, IBS/CBS,
   medicoes, classificacao e gravacao ficam para etapas posteriores.
+- **Rodape (2026-12-15)**: botao Parcelas removido (parcelas ja na tela).
+  `Obs. AR` inclui/altera `Aviso_de_Recebimento.AR_Observacao` (POST `ar/obs`,
+  audit obj 27). `Qualidade` inclui/altera a avaliacao do fornecedor do
+  documento selecionado: `Documento_de_Entrada_Avaliacao` (obj 61) — o
+  registro de grupo (EntAval_Pontuacao NULL) carrega a obs ('OBSERVAÇÃO' =
+  vazio); itens carregam pontuacao 0-10. `rar_aval_salvar` recalcula
+  `Ent_PontuacaoAvaliacao` = media ponderada (pesos do modelo
+  `AR_ItensAvaliacao`, join por `m.peso IS NOT NULL` — tiporerecord esta
+  sujo no legado). Rotas `ar-aval-get` (GET JSON) e `ar/aval` (POST JSON).
+  O rodape exibe a "Qualificação do fornecedor" por documento (abaixo da
+  Obs. AR): pontuacao ponderada + grade item/descricao/peso/pontuacao +
+  obs da avaliacao; atualizada pelo JS apos salvar, sem reload.
 
 ## Isolamento ERP por endereco (2026-11-06)
 - Producao somente apos PR/liberacao e deploy pelo usuario. Nao acessar producao durante desenvolvimento/testes.
@@ -1098,6 +1125,40 @@ quando `$sec['id'] === 'despesas'`.
   `scripts/criar_insumos_alias.sql`). `app/insumo_alias.php` ia_mapa/
   ia_salvar; rota `ar-alias` (GET mapa, POST salvar). Ao abrir a comparacao
   auto-atribui pedIx por alias; ao renumerar manual grava o de-para.
+
+- Procs do ERP na gravacao (2026-12-09): bases treino tem GRANT EXECUTE
+  total ao login do app (552/562 procs; script
+  `Procedures/grant_exec_todas_procs_treino.sql`). `rarg_proc_ok()`
+  chama a proc REAL quando a base conectada esta em RARG_BASES_PROCS
+  (CGGestao + dbTREINO_CV + dbTREINO_MGA) E tem a grant; senao usa o
+  port PHP. REGRA DO USUARIO: procs liberadas que modificam dados so
+  podem ser acessadas pelo nosso sistema e SOMENTE nessas 3 bases —
+  nunca em dbMGA/dbCONV/dbCONV_INT. spGera*/spProc* sao WITH ENCRYPTION
+  (fonte ilegivel via SQL); fontes recebidas ficam em `Procedures/`.
+
+- Codigos de erro do modulo AR (2026-12-18, ver "Convencoes"):
+  AUT-001 sessao expirada (exigir_login_json); SEG-001 CSRF invalido.
+  AR-1xx entrada: 101 pedido ausente, 102 centro ausente, 103 pedido x
+  centro nao encontrado, 104 alias dados incompletos, 105 foto nao
+  enviada, 106 base/centro/pedido ausentes, 107 usuario sem acesso ao
+  centro, 108 sem foto/PDF, 109 limpar dados incompletos, 110 xml-post
+  dados incompletos, 111 coluna invalida (af_blob).
+  AR-2xx fila: 201-206 registro nao encontrado/invalido (temp-reg,
+  converter, importar, xml, chave, imp-reg), 207 itens dados invalidos,
+  208 excluir registro invalido, 209/210 registro nao encontrado
+  (af_foto).
+  AR-3xx XML/import: 301 envie XML, 302 arquivo nao e XML, 303 chave
+  invalida (mes/modelo/DV), 304 importe XML antes de ajustar itens,
+  305 pacote de imagens, 306 nao e XML valido, 307 tag infNFe ausente,
+  308 chave nao identificada, 309 XML nao localizado, 310 NF fora do
+  prazo de consulta online, 311 XML invalido (parse), 312 falha SEFAZ/
+  meudanfe ao baixar o XML (msg dinamica embutida).
+  AR-4xx consulta: 401 base nao selecionada, 402 consulta invalida.
+  AR-5xx gravacao (rarg_incluir): 501 registro invalido, 502 registro
+  da fila nao encontrado, 503 importe XML antes, 504 AR nao fecha,
+  505 campo excede tamanho de coluna (em registro_ar_gravar rarg_insert),
+  506 centro invalido, 507 pedido nao encontrado, 508 pedido nao
+  autorizado, 509 pedido sem itens, 510 falha na gravacao (catch geral).
 
 ### Pendentes AR (retomar daqui)
 - **Registrar N.F. (ex-AR Digital, renomeada 2026-12-05)**: mobile
@@ -1175,8 +1236,31 @@ quando `$sec['id'] === 'despesas'`.
   (ambGer=2); notas de emissor municipal (ambGer=1) nao tem id DPS.
 - `scripts/criar_ar_imp.sql` JA RODADO no CGGestao (o login do app
   tem DDL no CGGestao — so nao tem nas bases ERP).
-- **PENDENTE**: NF-e (44) ainda nao validada ponta a ponta com nota
-  <90 dias (distDFeInt ~90 dias).
+- **Anexos por documento (2026-12-16)**: `msoft.AR_Temp.NF_Bol`
+  (varbinary(max), criada via ALTER — login do app tem DDL no
+  CGGestao). `af_processar` separa entradas bol*/boleto*.pdf do ZIP
+  em NF_Bol (pdfunite proprio); NF_Pdf fica so c/ a NF. `rarg_incluir`
+  grava `Ent_XML` (coluna text — bind `?` funciona) + flags
+  `importacao_xml`/`imp_xml_sem_certificado` e insere o boleto como
+  DocDigItem proprio (Numero=2, Descricao 'BOLETO ...'). Consulta
+  `registro-ar`: rota `ar-doc-arquivo` (tipo=xml -> Ent_XML como
+  application/xml; tipo=dig&item=N -> DocDigItem_Imagem, mime por
+  magic bytes PDF/ZIP/JPEG/PNG) + botoes XML/Nota Fiscal/Boleto por
+  documento no footer (data-rar-panel troca c/ a selecao). Docs
+  gravados antes desta versao tem Ent_XML NULL (botao some).
+- **MeuDanfe contratado (2026-12-14)**: resolve o limite de ~90 dias
+  do distDFeInt da SEFAZ. `meudanfe_baixar()` (app/nfe_sefaz.php,
+  API v2 api.meudanfe.com.br/v2/fd) e o fallback automatico de
+  `sefaz_baixar_pela_chave`: GET get/xml/{chave} (gratis se a nota ja
+  esta na conta) -> PUT add/{chave} (dispara busca na Receita, ~R$0,03)
+  -> repete ate liberar. Api-Key em MEUDANFE_APIKEY no .env. Log de
+  uso em `msoft.AR_Meudanfe_Log` (chave/operacao/resultado/usuario)
+  p/ auditar o consumo de creditos. Erros possiveis: apikey_invalida,
+  sem_creditos, nao_encontrada, xml_nao_retornado.
+- Ciclo completo VALIDADO ponta a ponta em treino (2026-12-14):
+  captura -> fila -> importar -> comparar -> Confirmar -> AR + doc +
+  titulo + baixa + PDF + Ent_XML + boleto separado + auditoria.
+  Bloqueio de pedido nao autorizado e atomicidade tambem testados OK.
 - **Gravacao real da AR**: usuario vai passar o trace de INSERT/UPDATE/
   DELETE nas bases de treino. Ate la, so visualizacao + CGGestao.
 - `git rm --cached storage/emails.log` recomendado (tokens expirados
@@ -1190,7 +1274,16 @@ quando `$sec['id'] === 'despesas'`.
   da home renderizam o grupo em vermelho via `.nav-grupo.beta` / `.card-beta`
   (fim do style.css). Busca de telas ($walkTelas) respeita a mesma regra.
 - Telas (todas somente SELECT, `dev_*` em app/ + views/dev_*):
-  `dev-insumos` (Consulta de Insumos + ficha/sub-insumos), `dev-plano` (Plano
+  ~~`dev-insumos`~~ PROMOVIDA (2026-12-14) — virou Suprimentos > Cadastros >
+  Insumos (`/insumos`, permissoes por grupo normais; `dev-insumos` redireciona).
+  Criada na mesma leva a **subconsulta padrao `consulta-insumos`** (JSON, base
+  CONV/MGA/TODAS) com `ins_buscar()` em `app/consultas.php` — replica
+  `traces/Consulta_Insumo.trc`: especificacao por PREFIXO no insumo OU
+  sub-insumo, exclui ClaIns '00' e ItemObsoleto 'S' (`inativos=sim` reabre),
+  codigo aceita '8994'/'008994'/'008994.000', TOP 500 por especificacao.
+  Follow-up das Solicitacoes ganhou lupa em Insumo/Sub (preenche codigo) e
+  Especificacao (preenche texto) abrindo essa consulta.
+  `dev-plano` (Plano
   de Suprimento: orcado x solicitado por insumo — `Projeto_ItemOrcPlanIns` x
   `Projeto_ItemOrcPlan` vs `Solicitacao_de_Compra_Itens`; drill p/ itens de
   orcamento), `dev-avaliacao` (abas Avaliados/Pendentes/Por fornecedor;
@@ -1205,6 +1298,10 @@ quando `$sec['id'] === 'despesas'`.
 - Para promover uma tela dev a definitiva: tirar `'beta'` do item, remover
   `exigir_beta()` do case e registrar o slug em `$ROTAS_TELA` (permissao por
   grupo normal).
+- **Promovidas**: `dev-insumos` → `/insumos` (Suprimentos > Cadastros),
+  `dev-avaliacao` → `/avaliacao-fornecedores` (Suprimentos > Relatórios,
+  2026-12-15) — rota antiga redireciona, banner beta removido, usuarios
+  nao-admin precisam da tela atribuida por grupo.
 
 ## Mapa de telas gerado (2026-12-04)
 - `php scripts/gerar_mapa_telas.php` gera `docs/MAPA_TELAS.md`: para cada rota
