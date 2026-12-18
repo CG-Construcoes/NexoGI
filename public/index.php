@@ -3239,6 +3239,11 @@ switch ($rota) {
     case 'dev-kanban':
         exigir_login();
         $lst = devk_listar();
+        $dkbPessoas = array_column(query(
+            "SELECT RTRIM(Nome) Nome FROM msoft.Usuarios
+             WHERE Status = 'ativo' ORDER BY Nome"), 'Nome');
+        $dkbEu = query('SELECT RTRIM(Nome) Nome FROM msoft.Usuarios WHERE Email = ?',
+            [(string) ($_SESSION['usuario'] ?? '')]);
         render('dev_kanban', [
             'titulo' => 'Desenvolvimento — Gestor de Tarefas',
             'active' => 'dev-kanban',
@@ -3247,6 +3252,8 @@ switch ($rota) {
                 'descricoes' => DEVK_DESCRICOES,
                 'tipos'      => DEVK_TIPOS,
                 'prioridades' => DEVK_PRIORIDADES,
+                'pessoas'    => $dkbPessoas,
+                'euNome'     => trim((string) ($dkbEu[0]['Nome'] ?? '')),
                 'podeEditar' => usuario_pode('dev-kanban', 'alterar'),
                 'cards'      => $lst['cols'],
                 'arquivados' => $lst['arq'],

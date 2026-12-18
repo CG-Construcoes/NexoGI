@@ -150,6 +150,10 @@
         <button class="novo" type="button" id="dkb-novo">+ Novo card</button>
         <label class="arq-toggle"><input type="checkbox" id="dkb-mostr-arq">
             Arquivados <span id="dkb-arq-n"></span></label>
+        <select id="dkb-filtro-resp" title="Filtrar cards por responsável"
+            style="height:28px;border:1px solid #a8bdd0;border-radius:5px;font-size:12px">
+            <option value="">👤 Todos</option>
+        </select>
         <div class="links">
             <a href="/dev-evolucao">Evolução semanal →</a>
             <a href="/dev-apresentacao">Gerar apresentação →</a>
@@ -192,7 +196,9 @@
             </div>
             <div>
                 <label>Responsável</label>
-                <input type="text" id="dkb-f-resp" maxlength="80">
+                <input type="text" id="dkb-f-resp" maxlength="80" list="dkb-resp-list"
+                       placeholder="Quem executa">
+                <datalist id="dkb-resp-list"></datalist>
             </div>
             <div>
                 <label>Prazo</label>
@@ -252,6 +258,30 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g,
     c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const EDIT = !!DKB.podeEditar;
 let ARQUIVADOS = DKB.arquivados || [];
+
+/* colaboracao: responsaveis = usuarios ativos do sistema + valores legados nos cards */
+function respsNosCards() {
+    const s = new Set();
+    const add = c => { const r = (c.Responsavel || '').trim(); if (r) s.add(r); };
+    for (const col of COLS) (cards[col] || []).forEach(add);
+    ARQUIVADOS.forEach(add);
+    return [...s];
+}
+const RESP_UNIAO = [...new Set([...(DKB.pessoas || []), ...respsNosCards()])].sort();
+document.getElementById('dkb-resp-list').innerHTML =
+    RESP_UNIAO.map(r => `<option value="${esc(r)}">`).join('');
+const selFiltroResp = document.getElementById('dkb-filtro-resp');
+function montaFiltroResp() {
+    const atual = selFiltroResp.value;
+    const lista = respsNosCards().sort();
+    selFiltroResp.innerHTML = '<option value="">👤 Todos</option>' +
+        lista.map(r => `<option value="${esc(r)}"${r === atual ? ' selected' : ''}>${esc(r)}</option>`).join('');
+}
+montaFiltroResp();
+selFiltroResp.addEventListener('change', render);
+function passaFiltro(c) {
+    return !selFiltroResp.value || (c.Responsavel || '').trim() === selFiltroResp.value;
+}
 
 /* markdown minimo da descricao (escapa antes — nunca injeta HTML cru) */
 function mdRender(src) {
@@ -326,9 +356,10 @@ function cardHtml(c) {
 }
 
 function render() {
+    montaFiltroResp();
     board.innerHTML = '';
     for (const col of COLS) {
-        const lista = cards[col] || [];
+        const lista = (cards[col] || []).filter(passaFiltro);
         const div = document.createElement('div');
         div.className = 'col'; div.dataset.col = col;
         div.innerHTML = `<h3>${esc(col)} <span class="n">${lista.length}</span></h3>
@@ -361,7 +392,7 @@ function render() {
     arqSec.hidden = !mostrar || !ARQUIVADOS.length;
     if (!arqSec.hidden) {
         document.getElementById('dkb-arq-cards').innerHTML =
-            ARQUIVADOS.map(c => cardHtml(c)
+            ARQUIVADOS.filter(passaFiltro).map(c => cardHtml(c)
                 .replace('class="card"', 'class="card arquivado"')).join('');
         document.querySelectorAll('#dkb-arq-cards .card').forEach(el => {
             el.draggable = false;
@@ -489,6 +520,7 @@ document.getElementById('dkb-novo').onclick = () => {
     document.getElementById('dkb-f-id').value = '';
     for (const f of ['titulo','desc','area','resp','ganho','prazo','evento','etq','tarefa'])
         document.getElementById('dkb-f-' + f).value = '';
+    document.getElementById('dkb-f-resp').value = (DKB.euNome || '').split(' ')[0];
     selPrio.value = 'Media';
     document.getElementById('dkb-ev-bloco').style.display = 'none';
     document.getElementById('dkb-anx-bloco').style.display = 'none';
